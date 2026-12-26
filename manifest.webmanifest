@@ -1,0 +1,22 @@
+{
+  "name": "Tabichō — Sổ tay du lịch Nhật Bản",
+  "short_name": "Tabichō",
+  "description": "Ghi lại những nơi đã đi ở Nhật Bản, chuyến đi, goshuin và các tuyến hành hương. Dữ liệu lưu trên máy của bạn.",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1f5",
+  "theme_color": "#ffffff",
+  "categories": ["travel", "lifestyle"],
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Địa điểm", "url": "./#/places" },
+    { "name": "Chùa đền và goshuin", "url": "./#/temple" }
+  ]
+}

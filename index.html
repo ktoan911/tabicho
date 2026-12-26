@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; font-src 'self'; connect-src 'self' https:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Tabichō — Sổ tay du lịch Nhật Bản</title>
+<meta name="description" content="Sổ tay cá nhân ghi lại những nơi đã đi ở Nhật Bản, chuyến đi, goshuin và các tuyến hành hương. Dữ liệu lưu trên máy của bạn.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#172238" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tabichō">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+<script src="vendor/leaflet/leaflet.js" defer></script>
+<script type="module" src="src/main.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Bỏ qua điều hướng</a>
+<div class="app" id="app">
+  <header class="topbar" id="topbar"><h1>Tabichō</h1></header>
+  <main id="view" tabindex="-1">
+    <p class="lede" id="boot">Đang mở sổ tay…</p>
+  </main>
+  <nav class="tabbar" id="tabbar" aria-label="Điều hướng chính"></nav>
+</div>
+<div id="sheets"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:16px">Tabichō cần JavaScript để chạy. Hãy bật JavaScript trong trình duyệt.</p></noscript>
+</body>
+</html>

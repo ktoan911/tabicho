@@ -1,0 +1,299 @@
+// Kho dữ liệu trong bộ nhớ, đồng bộ với IndexedDB.
+// Toàn bộ bản ghi (trừ ảnh) được nạp một lần khi mở app; mọi thay đổi ghi xuống IndexedDB
+// rồi phát sự kiện để màn hình hiện tại vẽ lại.
+
+import * as idb from './db.js';
+import { DATA_STORES } from './db.js';
+import { today } from './lib/dates.js';
+
+const state = Object.fromEntries(DATA_STORES.map((s) => [s, []]));
+const maps = Object.fromEntries(DATA_STORES.map((s) => [s, new Map()]));
+let meta = {};
+const listeners = new Set();
+let emitQueued = false;
+
+export const uid = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+const nowIso = () => new Date().toISOString();
+
+function reindex(store) {
+  maps[store] = new Map(state[store].map((r) => [r.id, r]));
+}
+
+export async function init() {
+  const loaded = await Promise.all([...DATA_STORES.map((s) => idb.getAll(s)), idb.getAll('meta')]);
+  DATA_STORES.forEach((s, i) => {
+    state[s] = loaded[i];
+    reindex(s);
+  });
+  meta = Object.fromEntries(loaded[loaded.length - 1].map((m) => [m.key, m.value]));
+}
+
+/** Ảnh chụp dữ liệu hiện tại (chỉ đọc) cho các hàm thống kê. */
+export function snapshot() {
+  return { ...state, meta };
+}
+
+export const all = (store) => state[store];
+export const get = (store, id) => (id ? maps[store].get(id) || null : null);
+
+export function onChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function emit() {
+  if (emitQueued) return;
+  emitQueued = true;
+  queueMicrotask(() => {
+    emitQueued = false;
+    for (const fn of listeners) {
+      try {
+        fn();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+}
+
+function upsertLocal(store, record) {
+  const list = state[store];
+  const i = list.findIndex((r) => r.id === record.id);
+  if (i >= 0) list[i] = record;
+  else list.push(record);
+  maps[store].set(record.id, record);
+}
+
+function removeLocal(store, ids) {
+  const set = new Set(ids);
+  state[store] = state[store].filter((r) => !set.has(r.id));
+  for (const id of set) maps[store].delete(id);
+}
+
+function stamp(store, record) {
+  const prev = record.id ? maps[store].get(record.id) : null;
+  const ts = nowIso();
+  return { ...prev, ...record, id: record.id || uid(), createdAt: prev?.createdAt || record.createdAt || ts, updatedAt: ts };
+}
+
+/** Thêm mới hoặc cập nhật một bản ghi. Trả về bản ghi đã lưu. */
+export async function save(store, record) {
+  const full = stamp(store, record);
+  await idb.write([{ store, put: full }]);
+  upsertLocal(store, full);
+  emit();
+  return full;
+}
+
+/** Lưu nhiều bản ghi thuộc nhiều kho trong một giao dịch. entries = [[store, record], …] */
+export async function saveMany(entries) {
+  const stamped = entries.map(([store, record]) => [store, stamp(store, record)]);
+  const byStore = new Map();
+  for (const [store, rec] of stamped) {
+    if (!byStore.has(store)) byStore.set(store, []);
+    byStore.get(store).push(rec);
+  }
+  await idb.write([...byStore.entries()].map(([store, put]) => ({ store, put })));
+  for (const [store, rec] of stamped) upsertLocal(store, rec);
+  emit();
+  return stamped.map(([, rec]) => rec);
+}
+
+/**
+ * Xoá một bản ghi cùng những gì phụ thuộc vào nó:
+ * - địa điểm: xoá các lượt ghé (và ảnh của chúng); vật sưu tầm, quẻ, bùa, lịch nhắc giữ lại nhưng bỏ liên kết
+ * - lượt ghé, vật sưu tầm, quẻ, bùa: xoá ảnh đính kèm
+ * - sổ goshuincho: goshuin trong sổ được giữ lại, bỏ số trang
+ * - chuyến đi: lượt ghé được giữ lại, khoản chi của chuyến bị xoá
+ * - tuyến tự tạo: xoá tiến độ của tuyến
+ */
+export async function remove(store, id) {
+  const rec = get(store, id);
+  if (!rec) return;
+  const ops = [{ store, del: id }];
+  const puts = [];
+  const dels = new Map([[store, [id]]]);
+  const photoIds = [...(rec.photoIds || [])];
+  const addDel = (s, ids) => {
+    if (!ids.length) return;
+    dels.set(s, [...(dels.get(s) || []), ...ids]);
+    ops.push({ store: s, del: ids });
+  };
+  const patch = (s, r, changes) => puts.push([s, { ...r, ...changes, updatedAt: nowIso() }]);
+
+  if (store === 'places') {
+    const visits = state.visits.filter((v) => v.placeId === id);
+    for (const v of visits) photoIds.push(...(v.photoIds || []));
+    addDel('visits', visits.map((v) => v.id));
+    for (const s of ['items', 'fortunes', 'charms']) {
+      for (const r of state[s]) if (r.placeId === id) patch(s, r, { placeId: null, placeName: r.placeName || rec.name });
+    }
+    for (const r of state.reminders) if (r.placeId === id) patch('reminders', r, { placeId: null });
+    for (const r of state.progress) if (r.placeId === id) patch('progress', r, { placeId: null });
+  } else if (store === 'items') {
+    for (const r of state.progress) if (r.itemId === id) patch('progress', r, { itemId: null });
+  } else if (store === 'books') {
+    if (rec.coverPhotoId) photoIds.push(rec.coverPhotoId);
+    for (const r of state.items) if (r.bookId === id) patch('items', r, { bookId: null, page: null });
+  } else if (store === 'trips') {
+    for (const r of state.visits) if (r.tripId === id) patch('visits', r, { tripId: null });
+    addDel('expenses', state.expenses.filter((e) => e.tripId === id).map((e) => e.id));
+  } else if (store === 'routes') {
+    addDel('progress', state.progress.filter((p) => p.routeId === id).map((p) => p.id));
+  }
+
+  const putByStore = new Map();
+  for (const [s, r] of puts) {
+    if (!putByStore.has(s)) putByStore.set(s, []);
+    putByStore.get(s).push(r);
+  }
+  for (const [s, list] of putByStore) ops.push({ store: s, put: list });
+  if (photoIds.length) ops.push({ store: 'photos', del: photoIds });
+
+  await idb.write(ops);
+  for (const [s, ids] of dels) removeLocal(s, ids);
+  for (const [s, r] of puts) upsertLocal(s, r);
+  for (const pid of photoIds) revokePhoto(pid);
+  emit();
+}
+
+// ---- meta (cài đặt và trạng thái nhỏ) ----
+
+export const getMeta = (key, fallback = null) => (key in meta ? meta[key] : fallback);
+
+export async function setMeta(key, value) {
+  await idb.write([{ store: 'meta', put: { key, value } }]);
+  meta = { ...meta, [key]: value };
+  emit();
+}
+
+// ---- ảnh ----
+
+const urlCache = new Map(); // `${id}:${size}` → object URL
+
+function revokePhoto(id) {
+  for (const size of ['thumb', 'full']) {
+    const key = `${id}:${size}`;
+    if (urlCache.has(key)) {
+      URL.revokeObjectURL(urlCache.get(key));
+      urlCache.delete(key);
+    }
+  }
+}
+
+/** Lưu ảnh đã xử lý ({blob, thumb, w, h, takenAt, lat, lng}); trả về id. */
+export async function addPhoto(data) {
+  const id = uid();
+  await idb.write([{ store: 'photos', put: { id, createdAt: nowIso(), ...data } }]);
+  return id;
+}
+
+export const getPhoto = (id) => idb.getOne('photos', id);
+
+export async function deletePhotos(ids) {
+  const list = [...new Set(ids)].filter(Boolean);
+  if (!list.length) return;
+  await idb.write([{ store: 'photos', del: list }]);
+  list.forEach(revokePhoto);
+}
+
+/** Object URL của ảnh (size: 'thumb' | 'full'); null nếu ảnh không còn. */
+export async function photoUrl(id, size = 'thumb') {
+  const key = `${id}:${size}`;
+  if (urlCache.has(key)) return urlCache.get(key);
+  const rec = await getPhoto(id);
+  const blob = rec && (size === 'thumb' ? rec.thumb || rec.blob : rec.blob || rec.thumb);
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
+  urlCache.set(key, url);
+  if (urlCache.size > 400) {
+    const [oldKey, oldUrl] = urlCache.entries().next().value;
+    URL.revokeObjectURL(oldUrl);
+    urlCache.delete(oldKey);
+  }
+  return url;
+}
+
+/** Id của mọi ảnh đang được một bản ghi nào đó dùng. */
+export function referencedPhotoIds() {
+  const ids = new Set();
+  for (const s of ['visits', 'items', 'fortunes', 'charms']) {
+    for (const r of state[s]) for (const id of r.photoIds || []) ids.add(id);
+  }
+  for (const b of state.books) if (b.coverPhotoId) ids.add(b.coverPhotoId);
+  return ids;
+}
+
+/** Xoá ảnh mồ côi (không còn bản ghi nào dùng) — dọn dẹp sau khi form bị đóng đột ngột. */
+export async function sweepOrphanPhotos() {
+  const used = referencedPhotoIds();
+  const keys = await idb.getAllKeys('photos');
+  const orphans = keys.filter((k) => !used.has(k));
+  await deletePhotos(orphans);
+  return orphans.length;
+}
+
+// ---- sao lưu / khôi phục ----
+
+/**
+ * Thay toàn bộ dữ liệu bằng bản sao lưu, hoặc gộp vào dữ liệu hiện có (ghi đè theo id).
+ * @param {{stores: Record<string, object[]>, meta: object, photos: object[]}} data
+ */
+export async function importAll(data, { replace }) {
+  const ops = [];
+  for (const s of DATA_STORES) {
+    const list = data.stores[s] || [];
+    if (replace) ops.push({ store: s, clear: true, put: list });
+    else if (list.length) ops.push({ store: s, put: list });
+  }
+  if (replace) ops.push({ store: 'photos', clear: true });
+  // Cài đặt AI (API key) không nằm trong bản sao lưu nên giữ nguyên trên máy này.
+  const keepLocal = ['ai'];
+  const metaOps = [];
+  if (replace) {
+    const kept = keepLocal.filter((k) => k in meta).map((k) => ({ key: k, value: meta[k] }));
+    metaOps.push({ store: 'meta', clear: true, put: kept });
+  }
+  const incoming = Object.entries(data.meta || {}).filter(([k]) => !keepLocal.includes(k)).map(([key, value]) => ({ key, value }));
+  if (incoming.length) metaOps.push({ store: 'meta', put: incoming });
+  await idb.write([...ops, ...metaOps]);
+  // Ảnh ghi theo từng đợt nhỏ để không giữ một giao dịch quá lớn.
+  const photos = data.photos || [];
+  for (let i = 0; i < photos.length; i += 20) await idb.write([{ store: 'photos', put: photos.slice(i, i + 20) }]);
+  for (const url of urlCache.values()) URL.revokeObjectURL(url);
+  urlCache.clear();
+  await init();
+  emit();
+}
+
+export async function clearAll() {
+  await idb.write([...DATA_STORES, 'photos', 'meta'].map((s) => ({ store: s, clear: true })));
+  for (const url of urlCache.values()) URL.revokeObjectURL(url);
+  urlCache.clear();
+  await init();
+  emit();
+}
+
+// ---- thao tác nghiệp vụ dùng ở nhiều màn hình ----
+
+/** Ghi một lượt ghé cho địa điểm; nếu nơi đó đang ở danh sách "muốn đi" thì bỏ đánh dấu. */
+export async function addVisit(placeId, visit = {}) {
+  const place = get('places', placeId);
+  if (!place) throw new Error('Không tìm thấy địa điểm.');
+  const entries = [['visits', { placeId, date: today(), photoIds: [], ...visit }]];
+  if (place.wish) entries.push(['places', { ...place, wish: false }]);
+  const [saved] = await saveMany(entries);
+  return saved;
+}
+
+/** Tìm địa điểm theo tên (so khớp chính xác, không phân biệt hoa thường). */
+export function findPlaceByName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return null;
+  return state.places.find((p) => p.name.trim().toLowerCase() === n) || null;
+}
+
+/** Tên hiển thị cho bản ghi có thể gắn với địa điểm hoặc chỉ có tên gõ tay. */
+export function placeNameOf(record) {
+  return get('places', record?.placeId)?.name || record?.placeName || '';
+}
