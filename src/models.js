@@ -92,6 +92,7 @@ export const REMINDER_KINDS = [
   { id: 'festival', vi: 'Lễ hội' },
   { id: 'ennichi', vi: 'Ngày lễ hằng tháng (縁日)' },
   { id: 'season', vi: 'Mùa đẹp (hoa, lá đỏ…)' },
+  { id: 'booking', vi: 'Đặt vé, đặt phòng' },
   { id: 'other', vi: 'Khác' },
 ];
 
@@ -115,6 +116,7 @@ export const AI_DEFAULTS = {
   baseUrl: 'https://api.deepinfra.com/v1/openai',
   textModel: 'deepseek-ai/DeepSeek-V4-Flash-0731',
   visionModel: 'Qwen/Qwen3-VL-235B-A22B-Instruct',
+  speechModel: 'openai/whisper-large-v3-turbo',
 };
 
 export const byId = (list, id) => list.find((x) => x.id === id) || null;

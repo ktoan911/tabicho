@@ -3,9 +3,12 @@
 import { html, raw, icon, $$ } from '../dom.js';
 import { category, byId, WRITTEN, LIMITED_TYPES, FORTUNES, CHARM_TYPES, EXPENSE_TYPES } from '../models.js';
 import { pref } from '../data/prefectures.js';
-import { today, fmtDate, yearOf, diffDays } from '../lib/dates.js';
+import { today, fmtDate, yearOf, diffDays, localDay } from '../lib/dates.js';
 import { createZip, readZip } from '../lib/zip.js';
 import { toCSV } from '../lib/csv.js';
+import { foodKind } from '../lib/food.js';
+import { PASS_TYPES } from '../lib/rail.js';
+import { ENTRY_TYPES, sortEntries } from '../lib/timeline.js';
 import { buildBackup, parseBackup, photoPath, referencedPhotos } from '../lib/backup.js';
 import { buildIndex } from '../lib/stats.js';
 import { allRoutes } from '../lib/routes.js';
@@ -46,7 +49,7 @@ async function restoreFrom(file) {
   if (!dataFile) throw new Error('Tệp này không phải bản sao lưu của Tabichō (thiếu data.json).');
   const parsed = parseBackup(await dataFile.text());
   const c = parsed.counts;
-  const summary = `${c.places} địa điểm, ${c.visits} lượt ghé, ${c.items} vật sưu tầm, ${c.trips} chuyến đi, ${parsed.photos.length} ảnh${parsed.exportedAt ? `, sao lưu ngày ${fmtDate(parsed.exportedAt.slice(0, 10))}` : ''}.`;
+  const summary = `${c.places} địa điểm, ${c.visits} lượt ghé, ${c.items} vật sưu tầm, ${c.trips} chuyến đi, ${parsed.photos.length} ảnh${parsed.exportedAt ? `, sao lưu ngày ${fmtDate(localDay(parsed.exportedAt))}` : ''}.`;
   const hasData = store.all('places').length || store.all('items').length || store.all('trips').length;
   const mode = hasData
     ? await chooseDialog(`Bản sao lưu có ${summary}`, [
@@ -113,6 +116,22 @@ function csvFiles() {
       { label: 'Tuyến', get: (p) => routes.find((r) => r.id === p.routeId)?.name || p.routeId }, { label: 'Số', key: 'no' },
       { label: 'Điểm', get: (p) => routes.find((r) => r.id === p.routeId)?.stations.find((s) => s.no === p.no)?.name || '' }, { label: 'Ngày', key: 'date' },
     ]) },
+    { name: 'mon-an.csv', data: toCSV((db.foods || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), [
+      { label: 'Ngày', key: 'date' }, { label: 'Món', key: 'name' }, { label: 'Loại', get: (f) => foodKind(f.kind).vi }, { label: 'Tỉnh', get: (f) => prefName(f.pref) },
+      { label: 'Quán / địa điểm', get: (f) => placeName(f.placeId) || f.shop || '' }, { label: 'Giá (yên)', key: 'price' },
+      { label: 'Vị', key: 'taste' }, { label: 'Đáng tiền', key: 'value' }, { label: 'Phục vụ', key: 'service' },
+      { label: 'Đặc sản', get: (f) => (f.specialty ? 'có' : '') }, { label: 'Muốn thử', get: (f) => (f.wish ? 'có' : '') }, { label: 'Ghi chú', key: 'notes' },
+    ]) },
+    { name: 'chuyen-tau.csv', data: toCSV((db.rides || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), [
+      { label: 'Ngày', key: 'date' }, { label: 'Ga đi', key: 'from' }, { label: 'Ga đến', key: 'to' }, { label: 'Tuyến', key: 'line' },
+      { label: 'Quãng đường (km)', key: 'km' }, { label: 'Giá vé (yên)', key: 'fare' }, { label: 'Loại vé', get: (r) => byId(PASS_TYPES, r.pass)?.vi || '' }, { label: 'Ghi chú', key: 'notes' },
+    ]) },
+    { name: 'lich-trinh.csv', data: toCSV(db.trips.flatMap((t) => sortEntries(t.timeline || []).map((e) => ({ ...e, trip: t.name }))), [
+      { label: 'Chuyến đi', key: 'trip' }, { label: 'Ngày', key: 'date' }, { label: 'Bắt đầu', key: 'start' }, { label: 'Kết thúc', key: 'end' },
+      { label: 'Loại', get: (e) => byId(ENTRY_TYPES, e.type)?.vi || '' }, { label: 'Nội dung', key: 'title' },
+      { label: 'Trạng thái', get: (e) => ({ done: 'đã xong', skip: 'chưa kịp ghé' }[e.status] || 'kế hoạch') },
+      { label: 'Bắt đầu thật', key: 'aStart' }, { label: 'Kết thúc thật', key: 'aEnd' }, { label: 'Chi phí dự kiến (yên)', key: 'cost' }, { label: 'Dự phòng', key: 'alt' }, { label: 'Ghi chú', key: 'note' },
+    ]) },
     { name: 'omikuji-omamori.csv', data: toCSV([
       ...db.fortunes.map((f) => ({ loai: 'Omikuji', ngay: f.date, ten: byId(FORTUNES, f.result)?.ja || '', noi: placeName(f.placeId) || f.placeName || '', gia: '', han: '', ghi: f.notes })),
       ...db.charms.map((c) => ({ loai: 'Omamori', ngay: c.date, ten: `${c.name}${byId(CHARM_TYPES, c.type) ? ` (${byId(CHARM_TYPES, c.type).vi})` : ''}`, noi: placeName(c.placeId) || c.placeName || '', gia: c.price, han: c.returned ? 'đã trả' : c.returnBy, ghi: c.notes })),
@@ -123,7 +142,7 @@ function csvFiles() {
 export async function view() {
   const est = await storageEstimate();
   const lastBackup = store.getMeta('lastBackup', null);
-  const age = lastBackup ? diffDays(lastBackup.slice(0, 10), today()) : null;
+  const age = lastBackup && localDay(lastBackup) ? diffDays(localDay(lastBackup), today()) : null;
   const counts = { places: store.all('places').length, visits: store.all('visits').length, items: store.all('items').length, photos: store.referencedPhotoIds().size };
   const demo = hasDemo();
 
@@ -189,9 +208,10 @@ export async function view() {
         }
       },
       csv: (el) => busy(el, async () => {
-        const zip = await createZip(csvFiles().map((f) => ({ ...f, deflate: true })));
+        const files = csvFiles();
+        const zip = await createZip(files.map((f) => ({ ...f, deflate: true })));
         await saveFile(zip, `tabicho-csv-${stamp()}.zip`);
-        toast('Đã xuất 7 tệp CSV trong một tệp .zip.');
+        toast(`Đã xuất ${files.length} tệp CSV trong một tệp .zip.`);
       }),
       'demo-load': (el) => busy(el, async () => {
         await loadDemoData();

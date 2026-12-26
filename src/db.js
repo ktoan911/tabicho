@@ -1,12 +1,13 @@
 // Lớp bọc IndexedDB tối giản. Mọi dữ liệu nằm trên thiết bị của người dùng.
 
 const DB_NAME = 'tabicho';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2: thêm foods, events, rides, stations, goals
 
 /** Các kho dữ liệu thường (khoá `id`). `photos` chứa Blob nên được tải riêng theo yêu cầu. */
 export const DATA_STORES = [
   'places', 'visits', 'items', 'books', 'fortunes', 'charms', 'reminders',
   'trips', 'expenses', 'plans', 'routes', 'progress', 'kinds',
+  'foods', 'events', 'rides', 'stations', 'goals',
 ];
 export const ALL_STORES = [...DATA_STORES, 'photos', 'meta'];
 

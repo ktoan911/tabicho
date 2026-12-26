@@ -32,6 +32,13 @@ export function createMap(el, opts = {}) {
   }
   const L = globalThis.L;
   const map = L.map(el, { zoomControl: true, attributionControl: true, worldCopyJump: false });
+  // Leaflet không huỷ hẹn giờ của hiệu ứng thu phóng khi bản đồ bị gỡ, nên rời màn hình giữa lúc đang thu phóng
+  // sẽ ném lỗi "_leaflet_pos". Tắt cờ hiệu ứng trước khi gỡ để hẹn giờ đó tự bỏ qua.
+  const removeMap = map.remove.bind(map);
+  map.remove = () => {
+    map._animatingZoom = false;
+    return removeMap();
+  };
   map.attributionControl.setPrefix(false);
   const layers = baseLayers(L);
   layers.OpenStreetMap.addTo(map);
@@ -94,8 +101,8 @@ export function popupHtml(title, sub, href) {
 export function fitTo(map, points, { maxZoom = 15, padding = 32 } = {}) {
   const b = bounds(points.filter(hasPos));
   if (!b) return false;
-  if (b[0][0] === b[1][0] && b[0][1] === b[1][1]) map.setView(b[0], Math.min(maxZoom, 15));
-  else map.fitBounds(b, { padding: [padding, padding], maxZoom });
+  if (b[0][0] === b[1][0] && b[0][1] === b[1][1]) map.setView(b[0], Math.min(maxZoom, 15), { animate: false });
+  else map.fitBounds(b, { padding: [padding, padding], maxZoom, animate: false });
   return true;
 }
 

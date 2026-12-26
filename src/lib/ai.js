@@ -21,6 +21,7 @@ export function aiConfig(saved = {}) {
     baseUrl: pick(saved.baseUrl, AI_DEFAULTS.baseUrl).replace(/\/+$/, ''),
     textModel: pick(saved.textModel, AI_DEFAULTS.textModel),
     visionModel: pick(saved.visionModel, AI_DEFAULTS.visionModel),
+    speechModel: pick(saved.speechModel, AI_DEFAULTS.speechModel),
   };
 }
 
@@ -228,4 +229,50 @@ export async function listModels(cfg, fetchImpl = globalThis.fetch) {
     }
   }
   throw lastErr || new AiError('Máy chủ không trả về danh sách model.', 'request');
+}
+
+/**
+ * Chuyển một đoạn ghi âm thành chữ (Whisper qua API tương thích OpenAI).
+ * Thử `{baseUrl}/audio/transcriptions` trước; nếu máy chủ trả 404 và baseUrl kết thúc bằng /openai
+ * thì thử lại ở đường dẫn không có /openai (cách DeepInfra ghi trong tài liệu API).
+ * @param {ReturnType<typeof aiConfig>} cfg
+ * @param {Blob} blob đoạn ghi âm
+ * @param {{language?: string, filename?: string, fetchImpl?: typeof fetch, timeoutMs?: number}} opts
+ * @returns {Promise<string>}
+ */
+export async function transcribe(cfg, blob, opts = {}) {
+  if (!aiReady(cfg)) throw new AiError(MESSAGES.config, 'config');
+  if (!blob || !blob.size) throw new AiError('Đoạn ghi âm trống. Hãy ghi lại.', 'request');
+  const doFetch = opts.fetchImpl || globalThis.fetch;
+  const send = async (url) => {
+    const form = new FormData();
+    form.append('file', blob, opts.filename || `ghi-am.${/mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : /wav/.test(blob.type) ? 'wav' : 'webm'}`);
+    form.append('model', cfg.speechModel);
+    if (opts.language) form.append('language', opts.language);
+    form.append('response_format', 'json');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 120000);
+    try {
+      return await doFetch(url, { method: 'POST', headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: form, signal: ctrl.signal });
+    } catch {
+      throw new AiError(MESSAGES.network, 'network');
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let res = await send(`${cfg.baseUrl}/audio/transcriptions`);
+  if (res.status === 404 && /\/openai$/.test(cfg.baseUrl)) res = await send(`${cfg.baseUrl.replace(/\/openai$/, '')}/audio/transcriptions`);
+  if (!res.ok) {
+    const code = codeForStatus(res.status);
+    throw new AiError(code === 'model' ? 'Máy chủ AI không có dịch vụ chuyển giọng nói thành chữ ở địa chỉ này.' : MESSAGES[code], code, res.status);
+  }
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new AiError(MESSAGES.parse, 'parse');
+  }
+  const text = String(data?.text || '').trim();
+  if (!text) throw new AiError('Không nghe ra lời nào trong đoạn ghi âm. Hãy nói gần micro hơn rồi thử lại.', 'empty');
+  return text;
 }

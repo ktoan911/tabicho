@@ -106,6 +106,7 @@ export async function saveMany(entries) {
  * - sổ goshuincho: goshuin trong sổ được giữ lại, bỏ số trang
  * - chuyến đi: lượt ghé được giữ lại, khoản chi của chuyến bị xoá
  * - tuyến tự tạo: xoá tiến độ của tuyến
+ * - món ăn, lễ hội gắn với địa điểm bị xoá: giữ lại, bỏ liên kết
  */
 export async function remove(store, id) {
   const rec = get(store, id);
@@ -130,6 +131,8 @@ export async function remove(store, id) {
     }
     for (const r of state.reminders) if (r.placeId === id) patch('reminders', r, { placeId: null });
     for (const r of state.progress) if (r.placeId === id) patch('progress', r, { placeId: null });
+    for (const r of state.foods) if (r.placeId === id) patch('foods', r, { placeId: null, shop: r.shop || rec.name });
+    for (const r of state.events) if (r.placeId === id) patch('events', r, { placeId: null });
   } else if (store === 'items') {
     for (const r of state.progress) if (r.itemId === id) patch('progress', r, { itemId: null });
   } else if (store === 'books') {
@@ -217,7 +220,7 @@ export async function photoUrl(id, size = 'thumb') {
 /** Id của mọi ảnh đang được một bản ghi nào đó dùng. */
 export function referencedPhotoIds() {
   const ids = new Set();
-  for (const s of ['visits', 'items', 'fortunes', 'charms']) {
+  for (const s of ['visits', 'items', 'fortunes', 'charms', 'foods']) {
     for (const r of state[s]) for (const id of r.photoIds || []) ids.add(id);
   }
   for (const b of state.books) if (b.coverPhotoId) ids.add(b.coverPhotoId);

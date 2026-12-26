@@ -123,3 +123,13 @@ export function truncate(str, max = 80) {
   const s = String(str || '');
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
+
+/**
+ * Tên tệp an toàn để tải xuống: bỏ dấu tiếng Việt (một số hệ thống đổi tên tệp có dấu thành "download"),
+ * giữ chữ Nhật, thay khoảng trắng bằng gạch nối.
+ */
+export function fileSlug(str, fallback = 'tabicho') {
+  const s = String(str || '').replace(/[đĐ]/g, (c) => (c === 'đ' ? 'd' : 'D')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')
+    .replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60);
+  return s || fallback;
+}

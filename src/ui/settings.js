@@ -78,7 +78,7 @@ export function view() {
       home: async () => {
         const res = await pickLocation({ ...(hasPos(home) ? home : {}), title: 'Nhà hoặc điểm xuất phát' });
         if (!res) return;
-        await store.setMeta('home', { lat: res.lat, lng: res.lng, label: 'Nhà' });
+        await store.setMeta('home', { lat: res.lat, lng: res.lng, label: 'Nhà', pref: res.pref || null });
         toast('Đã lưu điểm xuất phát.');
       },
       'home-clear': () => store.setMeta('home', null),

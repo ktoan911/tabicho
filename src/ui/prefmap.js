@@ -1,5 +1,6 @@
 // Bản đồ 47 tỉnh dạng ô: mỗi tỉnh một ô, tô đậm dần theo số địa điểm đã đến.
 
+import { specialtiesOf } from '../lib/food.js';
 import { html, raw, esc, icon } from '../dom.js';
 import { PREFS, GRID, REGIONS, pref } from '../data/prefectures.js';
 import { byPrefecture, prefLevel, PREF_LEVELS, visitedPrefs, regionCoverage, buildIndex } from '../lib/stats.js';
@@ -37,6 +38,9 @@ export function openPref(code) {
   const marks = new Set((db.meta?.prefMarks || []).map(Number));
   const marked = marks.has(p.code);
   const row = byPrefecture(db).get(p.code);
+  // Thành phố hoặc quận lấy từ phần đầu của ô "Thành phố, địa chỉ" (ví dụ "京都市 東山区" → 京都市).
+  const cities = [...new Set(visited.map((x) => String(x.city || '').trim().split(/[\s,、]+/)[0]).filter(Boolean))];
+  const dishes = specialtiesOf(p.code, db.foods || []);
 
   return openSheet({
     title: `${p.romaji} (${p.ja})`,
@@ -45,6 +49,8 @@ export function openPref(code) {
       <p class="lede">${row
         ? `Đã đến ${row.places} địa điểm với ${row.visits} lượt ghé${row.goshuin ? `, nhận ${row.goshuin} goshuin` : ''}.`
         : marked ? 'Bạn đã đánh dấu là từng đặt chân tới tỉnh này.' : 'Bạn chưa ghi địa điểm nào ở tỉnh này.'}</p>
+      ${cities.length ? html`<p class="small">Đã ghé ${cities.length} thành phố, quận: ${cities.join('、')}.</p>` : ''}
+      ${dishes.length ? html`<p class="small">Đặc sản gợi ý: ${dishes.map((d) => `${d.name}${d.tried ? ' (đã thử)' : ''}`).join(', ')}. <a href="#/food?t=prefs" data-act="go">Nhật ký ẩm thực</a></p>` : ''}
       ${visited.length ? html`<div><div class="section-head"><h2>Đã đến</h2></div><ul class="list">${visited.map((x) => placeRow(x, idx))}</ul></div>` : ''}
       ${wish.length ? html`<div><div class="section-head"><h2>Muốn đi</h2></div><ul class="list">${wish.map((x) => placeRow(x, idx))}</ul></div>` : ''}
       ${!row ? html`<button type="button" class="btn btn-block" data-act="mark">${marked ? 'Bỏ đánh dấu đã đặt chân' : 'Đánh dấu đã từng đặt chân tới đây'}</button>` : ''}

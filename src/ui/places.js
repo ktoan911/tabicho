@@ -3,8 +3,10 @@
 import { html, raw, icon, $, joinText, joinHtml } from '../dom.js';
 import { category, CATEGORIES, isFaith, byId, KINDS } from '../models.js';
 import { prefShortJa, pref, PREFS } from '../data/prefectures.js';
-import { matches, fmtYen } from '../lib/text.js';
-import { fmtDate, fmtDateLong, yearOf } from '../lib/dates.js';
+import { matches, fmtYen, normalize } from '../lib/text.js';
+import { fmtDate, fmtDateLong, fmtDayMonth, yearOf, today, seasonOf } from '../lib/dates.js';
+import { placeSeasons, crowdLevel, SEASON_NAMES } from '../lib/seasons.js';
+import { sunTimes } from '../lib/sun.js';
 import { hasPos, sortByDistance, fmtDistance } from '../lib/geo.js';
 import { buildIndex, yearsWithData } from '../lib/stats.js';
 import { allRoutes, routeProgress, stationPos, findRoute } from '../lib/routes.js';
@@ -15,8 +17,27 @@ import { placeRow } from './widgets.js';
 import { createMap, placeIcon, stationIcon, popupHtml, fitTo, showMe, hadSavedView, mapAvailable } from './map.js';
 import { openPlaceForm, openVisitForm, quickVisit } from './place-form.js';
 import { openItemForm, openItem, itemTile } from './items.js';
+import { openPostcard } from './memories.js';
 
-const ui = { q: '', status: 'all', category: '', pref: '', year: '', sort: 'recent', mode: 'list', route: '', near: null };
+const ui = { q: '', status: 'all', category: '', pref: '', year: '', extra: '', sort: 'recent', mode: 'list', route: '', near: null };
+
+/** Bộ lọc thêm: giá vé, đang mùa, nơi ngắm hoàng hôn / bình minh / cảnh đêm (theo thẻ). */
+const EXTRA = [
+  ['free', 'Miễn phí'], ['fee500', 'Vé tới ¥500'], ['fee1000', 'Vé tới ¥1.000'], ['season', 'Đang vào mùa'],
+  ['sunset', 'Ngắm hoàng hôn'], ['sunrise', 'Ngắm bình minh'], ['night', 'Cảnh đêm'],
+];
+const VIEW_TAGS = { sunset: ['hoang hon', '夕日', '夕焼け', 'sunset'], sunrise: ['binh minh', '日の出', '朝日', 'sunrise'], night: ['canh dem', '夜景', 'night view', 'yakei'] };
+
+function extraMatch(p, now) {
+  if (!ui.extra) return true;
+  const fee = p.fee === '' || p.fee == null ? null : Number(p.fee);
+  if (ui.extra === 'free') return fee === 0;
+  if (ui.extra === 'fee500') return fee != null && fee <= 500;
+  if (ui.extra === 'fee1000') return fee != null && fee <= 1000;
+  if (ui.extra === 'season') return placeSeasons(p, now).some((x) => x.active);
+  const keys = (VIEW_TAGS[ui.extra] || []).map(normalize);
+  return (p.tags || []).some((t) => keys.some((k) => normalize(t).includes(k)));
+}
 let lastQuery = '';
 
 function applyQuery(query) {
@@ -31,8 +52,10 @@ function applyQuery(query) {
 
 function filtered(db, idx) {
   const year = ui.year ? Number(ui.year) : null;
+  const now = today();
   let list = db.places.filter((p) => {
     const visited = idx.visited(p.id);
+    if (!extraMatch(p, now)) return false;
     if (ui.status === 'visited' && !visited) return false;
     if (ui.status === 'wish' && !p.wish && visited) return false;
     if (ui.category === 'faith' ? !isFaith(p.category) : ui.category && p.category !== ui.category) return false;
@@ -131,6 +154,10 @@ export function listView(params, query) {
           <option value="">Mọi năm</option>
           ${years.map((y) => html`<option value="${y}"${ui.year === String(y) ? raw(' selected') : ''}>${y}</option>`)}
         </select>
+        <select aria-label="Lọc thêm" data-change="extra">
+          <option value="">Giá vé, mùa, cảnh</option>
+          ${EXTRA.map(([v, l]) => html`<option value="${v}"${ui.extra === v ? raw(' selected') : ''}>${l}</option>`)}
+        </select>
         ${ui.mode === 'list' ? html`<select aria-label="Sắp xếp" data-change="sort">
           ${[['recent', 'Ghé gần đây'], ['name', 'Theo tên'], ['rating', 'Đánh giá cao'], ['near', 'Gần tôi']].map(([v, l]) => html`<option value="${v}"${ui.sort === v ? raw(' selected') : ''}>${l}</option>`)}
         </select>` : html`<select aria-label="Trạm hành hương chưa đi" data-change="route">
@@ -170,6 +197,7 @@ export function listView(params, query) {
       category: setAnd('category'),
       pref: setAnd('pref'),
       year: setAnd('year'),
+      extra: setAnd('extra'),
       route: setAnd('route'),
       sort: async (el) => {
         ui.sort = el.value;
@@ -184,7 +212,7 @@ export function listView(params, query) {
         rerender();
       },
       reset: () => {
-        Object.assign(ui, { q: '', status: 'all', category: '', pref: '', year: '' });
+        Object.assign(ui, { q: '', status: 'all', category: '', pref: '', year: '', extra: '' });
         rerender();
       },
       add: async () => {
@@ -258,6 +286,15 @@ export function detailView({ id }) {
   const trips = new Map(db.trips.map((t) => [t.id, t]));
   const mapsUrl = gmapsPlaceUrl(place, [place.name, place.city].filter(Boolean).join(' '));
   const g = goshuinSummary(place.goshuin);
+  const now = today();
+  const seasons = placeSeasons(place, now);
+  const sun = hasPos(place) ? sunTimes(now, place.lat, place.lng) : null;
+  const crowd = crowdLevel(now, place);
+  const fee = place.fee === '' || place.fee == null ? null : Number(place.fee);
+  // Ảnh mới nhất của từng mùa, để so cùng một nơi qua bốn mùa.
+  const bySeason = new Map();
+  for (const v of visits) if (v.photoIds?.[0] && !bySeason.has(seasonOf(v.date))) bySeason.set(seasonOf(v.date), { id: v.photoIds[0], date: v.date });
+  const firstPhoto = visits.find((v) => v.photoIds?.[0]);
 
   const info = [
     ['Loại', `${cat.vi} (${cat.ja})`],
@@ -268,6 +305,10 @@ export function detailView({ id }) {
     ['Vị được thờ', place.deity],
     ['Thường cầu về', place.benefits],
     ['Goshuin', g],
+    ['Vé vào cửa', fee === 0 ? 'Miễn phí' : fee ? fmtYen(fee) : ''],
+    ['Giờ mở cửa', joinText([joinText([place.openFrom, place.openTo], '–'), place.closedDays ? `nghỉ ${place.closedDays}` : ''], ', ')],
+    ['Mùa đẹp', seasons.length ? html`${seasons.map((x) => html`<span class="season-line">${x.label}: ${fmtDayMonth(x.start)} – ${fmtDayMonth(x.end)} ${x.active ? html`<span class="tag hot">đang mùa, còn ${x.daysLeft} ngày</span>` : html`<span class="tag">${x.daysUntil} ngày nữa</span>`}</span>`)}` : ''],
+    ['Hôm nay', joinText([sun ? `mặt trời mọc ${sun.sunrise}, lặn ${sun.sunset}` : '', `dự đoán ${crowd.label.toLowerCase()}`], ' / ')],
     ['Tham quan dự kiến', place.stayMin ? `${place.stayMin} phút` : ''],
     ['Trang web', /^https?:\/\//i.test(place.url || '') ? html`<a href="${place.url}" target="_blank" rel="noopener noreferrer">${place.url.replace(/^https?:\/\//i, '')}</a>` : ''],
     ['Ghi chú', place.notes],
@@ -317,6 +358,16 @@ export function detailView({ id }) {
       </li>`)}</ul>` : emptyState('Chưa có lượt ghé nào', 'Khi đến nơi, bấm “Đã đến hôm nay”.')}
     </section>
 
+    ${bySeason.size >= 2 ? html`<section>
+      <div class="section-head"><h2>Cùng một nơi qua các mùa</h2></div>
+      <div class="season-compare">${['spring', 'summer', 'autumn', 'winter'].filter((k) => bySeason.has(k)).map((k) => html`<button type="button" class="photo" data-act="photo" data-id="${bySeason.get(k).id}" aria-label="Ảnh ${SEASON_NAMES[k].toLowerCase()}">${photoImg(bySeason.get(k).id)}<span class="cap">${SEASON_NAMES[k]} ${bySeason.get(k).date.slice(0, 4)}</span></button>`)}</div>
+    </section>` : ''}
+
+    ${firstPhoto || hasPos(place) ? html`<div class="btn-row">
+      ${firstPhoto ? html`<button type="button" class="btn btn-sm" data-act="postcard">${icon('image', 18)}<span>Làm postcard</span></button>` : ''}
+      ${hasPos(place) ? html`<a class="btn btn-sm" href="#/tools?lat=${place.lat}&lng=${place.lng}&label=${encodeURIComponent(place.name)}">${icon('info', 18)}<span>Thời tiết và tiện ích quanh đây</span></a>` : ''}
+    </div>` : ''}
+
     <section>
       <div class="section-head"><h2>Goshuin và vật sưu tầm (${items.length})</h2><button type="button" class="linklike" data-act="add-item">Thêm</button></div>
       ${items.length ? html`<div class="photo-grid">${items.map((it) => itemTile(it))}</div>` : html`<p class="lede small">Chưa có gì. ${isFaith(place.category) ? 'Nhận goshuin xong thì thêm vào đây.' : 'Dấu, thẻ, gojōin… của nơi này sẽ hiện ở đây.'}</p>`}
@@ -354,6 +405,7 @@ export function detailView({ id }) {
         toast('Đã bỏ khỏi danh sách muốn đi.');
       },
       photo: (el) => viewPhoto(el.dataset.id, place.name),
+      postcard: (el) => busy(el, () => openPostcard({ photoId: firstPhoto.photoIds[0], title: place.name, subtitle: joinText([place.reading, prefShortJa(place.pref)], ' / '), date: firstPhoto.date })),
       'add-item': () => openItemForm(null, { placeId: place.id, kind: place.category === 'castle' ? 'gojoin' : 'goshuin' }),
       item: (el) => openItem(el.dataset.id),
     },

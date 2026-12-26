@@ -6,7 +6,10 @@ import { pref } from '../data/prefectures.js';
 import { fmtNumber, fmtYen } from '../lib/text.js';
 import * as S from '../lib/stats.js';
 import * as store from '../store.js';
-import { rerender, emptyState } from './core.js';
+import { spendByMonth, topMonth, avgPerOutingDay, spendEntries } from '../lib/money.js';
+import { today } from '../lib/dates.js';
+import { rerender, emptyState, openSheet, closeSheet, field, readForm, toast } from './core.js';
+import { budgetBlock } from './trip-plan.js';
 
 const ui = { year: '', metric: 'visits' };
 const METRICS = [['visits', 'Lượt ghé'], ['newPlaces', 'Địa điểm mới'], ['goshuin', 'Goshuin'], ['spend', 'Chi tiêu']];
@@ -71,6 +74,15 @@ export function view() {
   if (!db.visits.length && !db.items.length) {
     return { title: 'Thống kê', tab: 'more', back: '#/more', body: emptyState('Chưa có gì để thống kê', 'Ghi vài lượt ghé hoặc goshuin, số liệu sẽ hiện ở đây.') };
   }
+  const now = today();
+  const budgetYear = year || Number(now.slice(0, 4));
+  const monthly = spendByMonth(db, budgetYear);
+  const top = topMonth(db, budgetYear);
+  const avg = avgPerOutingDay(db, budgetYear);
+  const budget = store.getMeta('budget', {});
+  const all = spendEntries(db);
+  const monthSpent = all.filter((e) => e.date.slice(0, 7) === now.slice(0, 7)).reduce((n, e) => n + e.amount, 0);
+  const yearSpent = all.filter((e) => e.date.slice(0, 4) === now.slice(0, 4)).reduce((n, e) => n + e.amount, 0);
   const t = S.totals(db, year);
   const metricLabel = METRICS.find(([v]) => v === ui.metric)[1];
   const isYen = ui.metric === 'spend';
@@ -112,11 +124,19 @@ export function view() {
 
     ${barChart({ title: 'Loại địa điểm', sub: 'Số địa điểm đã đến theo từng loại', rows: cats.map((c) => ({ label: c.label, value: c.value })) })}
 
-    ${barChart({ title: `Chi tiêu: ${fmtYen(spend.total) || '¥0'}`, sub: 'Cộng từ phí goshuin, chi phí tại điểm, omamori và các khoản chi của chuyến đi', rows: spend.rows.slice().sort((a, b) => b.value - a.value), fmt: fmtYen })}
+    ${barChart({ title: `Chi tiêu: ${fmtYen(spend.total) || '¥0'}`, sub: 'Cộng từ phí goshuin, chi phí tại điểm, omamori, món ăn, vé tàu và các khoản chi của chuyến đi', rows: spend.rows.slice().sort((a, b) => b.value - a.value), fmt: fmtYen })}
+
+    ${colChart({ title: `Chi tiêu từng tháng năm ${budgetYear}`, sub: top ? `Tháng tiêu nhiều nhất: tháng ${top.month} (${fmtYen(top.amount)}). Trung bình ${fmtYen(avg.avg) || '¥0'} cho mỗi ngày đi chơi.` : 'Chưa có khoản chi nào trong năm này.', rows: monthly.map((v, i) => ({ label: `Tháng ${i + 1}/${budgetYear}`, short: String(i + 1), value: v })), fmt: fmtYen })}
+
+    <section class="stack">
+      <div class="section-head"><h2>Ngân sách du lịch</h2><button type="button" class="linklike" data-act="budget">${budget.month || budget.year ? 'Sửa ngân sách' : 'Đặt ngân sách'}</button></div>
+      ${budget.month || budget.year ? html`${budgetBlock(monthSpent, budget.month, `Tháng ${Number(now.slice(5, 7))}`)}${budgetBlock(yearSpent, budget.year, `Năm ${now.slice(0, 4)}`)}`
+        : html`<p class="lede small">Đặt mức chi cho mỗi tháng hoặc cả năm. App báo ở trang chủ khi bạn chi tới 80% và khi vượt.</p>`}
+    </section>
   </div>`;
 
   return {
-    title: 'Thống kê',
+    title: 'Thống kê và ngân sách',
     tab: 'more',
     back: '#/more',
     body,
@@ -128,6 +148,21 @@ export function view() {
       metric: (el) => {
         ui.metric = el.value;
         rerender();
+      },
+      budget: async () => {
+        const saved = await openSheet({
+          title: 'Ngân sách du lịch',
+          body: html`<form class="form" data-submit="ok" novalidate>
+            ${field({ name: 'month', label: 'Mỗi tháng', type: 'number', value: budget.month || '', suffix: 'yên', min: 0, step: 1000, inputmode: 'numeric' })}
+            ${field({ name: 'year', label: 'Cả năm', type: 'number', value: budget.year || '', suffix: 'yên', min: 0, step: 10000, inputmode: 'numeric' })}
+            <p class="lede small">Bỏ trống ô nào thì không theo dõi mức đó. Ngân sách của từng chuyến đặt trong trang chuyến đi.</p>
+            <div class="btn-row end"><button type="button" class="btn" data-act="close-sheet">Huỷ</button><button type="submit" class="btn btn-primary">Lưu</button></div>
+          </form>`,
+          actions: { ok: (form) => closeSheet(readForm(form)) },
+        });
+        if (!saved) return;
+        await store.setMeta('budget', { month: saved.month || 0, year: saved.year || 0 });
+        toast('Đã lưu ngân sách.');
       },
     },
     mount: (root) => wireChartTips(root),

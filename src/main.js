@@ -23,6 +23,15 @@ import * as achievements from './ui/achievements.js';
 import * as assistant from './ui/assistant.js';
 import * as settings from './ui/settings.js';
 import * as dataView from './ui/data-view.js';
+import * as calendarView from './ui/calendar-view.js';
+import * as goalsView from './ui/goals-view.js';
+import * as seasonsView from './ui/seasons-view.js';
+import * as foodView from './ui/food-view.js';
+import * as gameView from './ui/game-view.js';
+import * as todayAi from './ui/today-ai.js';
+import * as toolsView from './ui/tools-view.js';
+import * as exploreMap from './ui/explore-map.js';
+import * as railView from './ui/rail-view.js';
 
 const TABS = [
   { id: 'home', hash: '#/home', label: 'Trang chủ', icon: 'home' },
@@ -61,6 +70,16 @@ const ROUTES = [
   ['settings', settings.view],
   ['data', dataView.view],
   ['print/goshuin', dataView.printView],
+  ['calendar', calendarView.view],
+  ['goals', goalsView.view],
+  ['seasons', seasonsView.view],
+  ['food', foodView.view],
+  ['journey', gameView.view],
+  ['today', todayAi.todayView],
+  ['ai-tools', todayAi.toolsView],
+  ['tools', toolsView.view],
+  ['explore', exploreMap.view],
+  ['rail', railView.view],
 ];
 
 let current = null; // { key, cleanup }

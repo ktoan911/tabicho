@@ -55,11 +55,11 @@ export async function loadDemo() {
   const D = { lastYear: addYears(now, -1), spring1: addDays(now, -265), spring2: addDays(now, -264), newYear: addDays(now, -358), summer: addDays(now, -195), autumn: addDays(now, -97), recent: addDays(now, -12) };
 
   const P = {
-    kiyomizu: { id: store.uid(), ...fromStation('saigoku33', 16), alias: 'Chùa Thanh Thuỷ', rating: 5, sect: '北法相宗', deity: '十一面千手観世音菩薩', benefits: '縁結び (tình duyên), 安産', tags: ['lá đỏ', 'di sản thế giới'], goshuin: { avail: 'yes', open: '08:00', close: '17:00', fee: 500, direct: 'yes' }, stayMin: 90, notes: 'Sân gỗ nhìn xuống thành phố. Đi sớm trước 8 giờ cho vắng.' },
+    kiyomizu: { id: store.uid(), ...fromStation('saigoku33', 16), seasons: ['sakura', 'koyo'], fee: 500, openFrom: '06:00', openTo: '18:00', alias: 'Chùa Thanh Thuỷ', rating: 5, sect: '北法相宗', deity: '十一面千手観世音菩薩', benefits: '縁結び (tình duyên), 安産', tags: ['lá đỏ', 'di sản thế giới'], goshuin: { avail: 'yes', open: '08:00', close: '17:00', fee: 500, direct: 'yes' }, stayMin: 90, notes: 'Sân gỗ nhìn xuống thành phố. Đi sớm trước 8 giờ cho vắng.' },
     rokuhara: { id: store.uid(), ...fromStation('saigoku33', 17), rating: 4, goshuin: { avail: 'yes', open: '08:30', close: '16:30', fee: 500 }, stayMin: 30 },
-    ishiyama: { id: store.uid(), ...fromStation('saigoku33', 13), rating: 4, tags: ['hoa mận'], goshuin: { avail: 'yes', open: '08:00', close: '16:00', fee: 500 }, stayMin: 60 },
-    sensoji: { id: store.uid(), ...fromStation('bando33', 13), alias: 'Chùa Asakusa', rating: 4, tags: ['năm mới'], goshuin: { avail: 'yes', open: '08:00', close: '17:00', fee: 500 }, stayMin: 60 },
-    hase: { id: store.uid(), ...fromStation('bando33', 4), name: '長谷寺', rating: 5, tags: ['cẩm tú cầu'], goshuin: { avail: 'yes', open: '08:00', close: '16:30', fee: 500 }, stayMin: 60 },
+    ishiyama: { id: store.uid(), ...fromStation('saigoku33', 13), seasons: ['ume'], fee: 600, rating: 4, tags: ['hoa mận'], goshuin: { avail: 'yes', open: '08:00', close: '16:00', fee: 500 }, stayMin: 60 },
+    sensoji: { id: store.uid(), ...fromStation('bando33', 13), seasons: ['hatsumode'], fee: 0, alias: 'Chùa Asakusa', rating: 4, tags: ['năm mới'], goshuin: { avail: 'yes', open: '08:00', close: '17:00', fee: 500 }, stayMin: 60 },
+    hase: { id: store.uid(), ...fromStation('bando33', 4), seasons: ['ajisai'], fee: 400, name: '長谷寺', rating: 5, tags: ['cẩm tú cầu'], goshuin: { avail: 'yes', open: '08:00', close: '16:30', fee: 500 }, stayMin: 60 },
     ryozen: { id: store.uid(), ...fromStation('shikoku88', 1), rating: 4, stayMin: 30 },
     gokuraku: { id: store.uid(), ...fromStation('shikoku88', 2), stayMin: 30 },
     konsen: { id: store.uid(), ...fromStation('shikoku88', 3), stayMin: 30 },
@@ -88,7 +88,42 @@ export async function loadDemo() {
     const notes = [p.notes, p.goshuin?.open ? SAMPLE_NOTE : ''].filter(Boolean).join('\n');
     entries.push(['places', { wish: false, ...p, notes, tags: [...(p.tags || []), 'mẫu'], demo: true }]);
   }
-  entries.push(['trips', { id: tripId, name: 'Kyoto và Shiga mùa hoa', startDate: D.spring1, endDate: D.spring2, notes: 'Hai ngày cuối tuần, ở gần ga Kyoto.', demo: true }]);
+  entries.push(['trips', {
+    id: tripId, name: 'Kyoto và Shiga mùa hoa', startDate: D.spring1, endDate: D.spring2, notes: 'Hai ngày cuối tuần, ở gần ga Kyoto.', demo: true,
+    budget: 45000, members: ['Lan'],
+    timeline: [
+      { id: store.uid(), date: D.spring1, type: 'move', title: 'Shinkansen đi Kyoto', start: '06:00', end: '08:10', status: 'done', aStart: '06:00', aEnd: '08:10' },
+      { id: store.uid(), date: D.spring1, type: 'visit', title: P.kiyomizu.name, placeId: P.kiyomizu.id, start: '08:30', end: '10:00', status: 'done', aStart: '08:40', aEnd: '10:15', alt: 'Bảo tàng quốc gia Kyoto nếu mưa' },
+      { id: store.uid(), date: D.spring1, type: 'visit', title: P.rokuhara.name, placeId: P.rokuhara.id, start: '10:30', end: '11:15', status: 'done', aStart: '10:40', aEnd: '11:20' },
+      { id: store.uid(), date: D.spring2, type: 'visit', title: P.ishiyama.name, placeId: P.ishiyama.id, start: '09:30', end: '11:00', status: 'done', aStart: '09:40', aEnd: '11:10' },
+      { id: store.uid(), date: D.spring2, type: 'visit', title: 'Chùa Mii-dera', start: '13:00', end: '14:30', status: 'skip', note: 'Hết giờ, để lần sau.' },
+    ],
+    checklist: [{ id: store.uid(), text: 'Sổ goshuincho', done: true }, { id: store.uid(), text: 'Tiền xu 100 và 500 yên', done: true }, { id: store.uid(), text: 'Sạc dự phòng và cáp', done: true }],
+    bookings: [{ id: store.uid(), type: 'hotel', title: 'Khách sạn gần ga Kyoto', date: D.spring1, endDate: D.spring2, price: 9800, booked: true, code: 'MAU-0001' }],
+  }]);
+  // Một chuyến sắp tới để xem lịch trình theo giờ, checklist và vé chưa đặt.
+  const nextStart = addDays(now, 20);
+  entries.push(['trips', {
+    name: 'Himeji một ngày (mẫu)', startDate: nextStart, endDate: nextStart, budget: 15000, lastTrain: '22:30', demo: true,
+    notes: 'Chuyến mẫu sắp tới: thử đánh dấu checklist, sửa lịch trình, thêm vé.',
+    timeline: [
+      { id: store.uid(), date: nextStart, type: 'move', title: 'Tàu đi Himeji', start: '08:00', end: '09:30', status: 'plan', cost: 3300 },
+      { id: store.uid(), date: nextStart, type: 'visit', title: P.himeji.name, placeId: P.himeji.id, start: '09:45', end: '12:00', status: 'plan', cost: 1000, alt: 'Vườn Kōko-en nếu lâu đài quá đông' },
+      { id: store.uid(), date: nextStart, type: 'eat', title: 'Ăn trưa gần ga', start: '12:15', end: '13:15', status: 'plan', cost: 1500 },
+      { id: store.uid(), date: nextStart, type: 'visit', title: P.engyoji.name, placeId: P.engyoji.id, start: '14:00', end: '16:30', status: 'plan', cost: 1500 },
+    ],
+    checklist: [{ id: store.uid(), text: 'Thẻ IC đã nạp tiền', done: true }, { id: store.uid(), text: 'Sổ goshuincho', done: false }, { id: store.uid(), text: 'Kiểm tra giờ cáp treo lên Engyō-ji', done: false }],
+    bookings: [{ id: store.uid(), type: 'train', title: 'Vé tàu khứ hồi', date: nextStart, time: '08:00', price: 6600, booked: false, bookBy: addDays(now, 13) }],
+  }]);
+  entries.push(['foods', { name: '湯豆腐', kind: 'nabe', pref: 26, placeId: null, shop: 'Quán gần 清水寺 (mẫu)', date: D.spring1, price: 2800, taste: 5, value: 3, service: 4, specialty: true, best: true, notes: 'Yudōfu: đậu phụ nóng chấm ponzu.', photoIds: [], demo: true }]);
+  entries.push(['foods', { name: '博多ラーメン', kind: 'ramen', pref: 13, shop: 'Một quán ở Tokyo (mẫu)', date: D.recent, price: 950, taste: 4, value: 4, service: 3, photoIds: [], demo: true }]);
+  entries.push(['foods', { name: 'ひつまぶし', kind: 'rice', pref: 23, wish: true, specialty: true, notes: 'Hitsumabushi: cơm lươn kiểu Nagoya.', photoIds: [], demo: true }]);
+  entries.push(['stations', { name: '東京', lines: 'JR 東海道新幹線', lat: 35.6812, lng: 139.7671, locker: true, lockerNote: 'Mẫu: nhiều tủ ở tầng B1', demo: true }]);
+  entries.push(['stations', { name: '京都', lines: 'JR 東海道新幹線, 近鉄', lat: 34.9858, lng: 135.7588, locker: true, demo: true }]);
+  entries.push(['rides', { from: '東京', to: '京都', line: 'JR 東海道新幹線', date: D.spring1, pass: 'ticket', fare: 13850, km: 513.6, demo: true }]);
+  entries.push(['rides', { from: '京都', to: '東京', line: 'JR 東海道新幹線', date: D.spring2, pass: 'ticket', fare: 13850, km: 513.6, demo: true }]);
+  entries.push(['events', { key: 'gion', name: 'Gion Matsuri (祇園祭)', type: 'matsuri', pref: 26, from: '07-01', to: '07-31', note: 'Rước kiệu Yamaboko ngày 17/7 và 24/7.', demo: true }]);
+  entries.push(['goals', { title: `Đi chơi 24 ngày trong năm ${now.slice(0, 4)} (mẫu)`, kind: 'count', source: 'outings', period: 'year', target: 24, demo: true }]);
   entries.push(['books', { id: bookId, name: 'Sổ gấm xanh (mẫu)', totalPages: 24, startedDate: D.lastYear, usedFor: '', boughtAt: '清水寺', demo: true }]);
 
   const visitIds = {};
@@ -142,7 +177,7 @@ export const hasDemo = () => DATA_STORES.some((s) => store.all(s).some((r) => r.
 
 export async function removeDemo() {
   // Xoá theo thứ tự "con trước, cha sau" để các ràng buộc được gỡ gọn.
-  const order = ['progress', 'items', 'visits', 'fortunes', 'charms', 'reminders', 'expenses', 'trips', 'books', 'places'];
+  const order = ['progress', 'items', 'visits', 'fortunes', 'charms', 'reminders', 'expenses', 'foods', 'rides', 'stations', 'events', 'goals', 'trips', 'books', 'places'];
   for (const s of order) {
     for (const r of store.all(s).filter((x) => x.demo)) await store.remove(s, r.id);
   }

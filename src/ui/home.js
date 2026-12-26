@@ -2,7 +2,7 @@
 
 import { html, icon, joinText, joinHtml } from '../dom.js';
 import { APP } from '../models.js';
-import { today, fmtDate, fmtDayMonth, relDays, diffDays } from '../lib/dates.js';
+import { today, fmtDate, fmtDayMonth, relDays, diffDays, localDay } from '../lib/dates.js';
 import { buildIndex, totals, visitedPrefs, onThisDay } from '../lib/stats.js';
 import { upcoming } from '../lib/reminders.js';
 import { allRoutes, routeProgress } from '../lib/routes.js';
@@ -14,6 +14,11 @@ import { openPlaceForm } from './place-form.js';
 import { openItemForm } from './items.js';
 import { checkInHere, addFromPhoto } from './quick.js';
 import { loadDemo } from './data-view.js';
+import { levelCard } from './game-view.js';
+import { spendEntries, budgetState } from '../lib/money.js';
+import { upcomingHolidays } from '../lib/holidays.js';
+import { placesInSeason } from '../lib/seasons.js';
+import { fmtYen } from '../lib/text.js';
 
 const STATUS_LABEL = { active: 'đang diễn ra', soon: 'sắp tới', later: '', overdue: 'quá hạn' };
 
@@ -69,8 +74,21 @@ export function view() {
   const routes = allRoutes(db.routes).map((r) => ({ r, pr: routeProgress(r, db.progress) })).filter((x) => x.pr.count > 0 && !x.pr.complete)
     .sort((a, b) => (b.pr.lastDate || '').localeCompare(a.pr.lastDate || '')).slice(0, 2);
   const lastBackup = store.getMeta('lastBackup', null);
-  const backupAge = lastBackup ? diffDays(lastBackup.slice(0, 10), now) : null;
+  const backupAge = lastBackup && localDay(lastBackup) ? diffDays(localDay(lastBackup), now) : null;
   const needBackup = db.visits.length + db.items.length >= 5 && (backupAge == null || backupAge > 30);
+  // Ngân sách tháng và năm: báo khi chi tới 80% hoặc vượt.
+  const budget = store.getMeta('budget', {});
+  const spent = spendEntries(db);
+  const sumWhere = (prefix) => spent.filter((e) => e.date.startsWith(prefix)).reduce((n, e) => n + e.amount, 0);
+  const budgetAlerts = [
+    { label: `tháng ${Number(now.slice(5, 7))}`, st: budgetState(sumWhere(now.slice(0, 7)), budget.month) },
+    { label: `năm ${now.slice(0, 4)}`, st: budgetState(sumWhere(now.slice(0, 4)), budget.year) },
+  ].filter((b) => b.st.level === 'warn' || b.st.level === 'over');
+  // Dịp sắp tới: chuyến đi, ngày lễ, nơi đang vào mùa.
+  const nextTrip = db.trips.filter((t) => (t.endDate || t.startDate) >= now).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  const nextHoliday = upcomingHolidays(now, 30)[0];
+  const justEnded = db.trips.filter((t) => { const end = t.endDate || t.startDate; return end < now && diffDays(end, now) <= 7 && db.visits.some((v) => v.tripId === t.id); }).sort((a, b) => (b.endDate || b.startDate).localeCompare(a.endDate || a.startDate))[0];
+  const inSeason = placesInSeason(db.places, now, { soonDays: 14 });
 
   const body = html`<div class="stack-lg">
     <section class="plate pad stack" aria-label="Bản đồ 47 tỉnh">
@@ -86,6 +104,22 @@ export function view() {
         <button type="button" class="btn" data-act="goshuin">${icon('stamp', 22)}<span>Thêm goshuin</span></button>
       </div>
     </section>
+
+    ${levelCard(db, now)}
+    <a class="btn btn-block" href="#/today">${icon('spark', 18)}<span>Hôm nay đi đâu? Nhờ AI lập lịch trình</span></a>
+
+    ${budgetAlerts.map((b) => html`<p class="notice">${b.st.level === 'over' ? html`Chi tiêu ${b.label} đã <strong>vượt ngân sách ${fmtYen(-b.st.left)}</strong>.` : html`Chi tiêu ${b.label} đã tới ${b.st.pct}% ngân sách, còn ${fmtYen(b.st.left)}.`} <a href="#/stats"><strong>Xem chi tiêu</strong></a></p>`)}
+
+    ${justEnded ? html`<p class="notice">Chuyến <strong>${justEnded.name}</strong> vừa kết thúc. <a href="#/trips/${justEnded.id}?tab=memo"><strong>Xem tổng kết chuyến đi</strong></a></p>` : ''}
+
+    ${nextTrip || nextHoliday || inSeason.length ? html`<section>
+      <div class="section-head"><h2>Dịp sắp tới</h2><a href="#/calendar">Lịch</a></div>
+      <ul class="list">
+        ${nextTrip ? html`<li><a class="row" href="#/trips/${nextTrip.id}"><span class="badge g-culture">${icon('bag', 18)}</span><span class="row-main"><span class="row-title">${nextTrip.name}</span><span class="row-meta">${fmtDate(nextTrip.startDate)}</span></span><span class="row-end">${nextTrip.startDate > now ? relDays(nextTrip.startDate, now) : html`<span class="tag hot">đang đi</span>`}</span></a></li>` : ''}
+        ${nextHoliday ? html`<li><a class="row" href="#/calendar"><span class="badge off">祝</span><span class="row-main"><span class="row-title">${nextHoliday.vi} <span class="reading">${nextHoliday.ja}</span></span><span class="row-meta">${fmtDate(nextHoliday.date)}</span></span><span class="row-end">${relDays(nextHoliday.date, now)}</span></a></li>` : ''}
+        ${inSeason.length ? html`<li><a class="row" href="#/seasons"><span class="badge off">季</span><span class="row-main"><span class="row-title">${inSeason.length} nơi của bạn ${inSeason.some((x) => x.active) ? 'đang vào mùa' : 'sắp vào mùa'}</span><span class="row-meta">${joinText(inSeason.slice(0, 3).map((x) => x.place.name))}</span></span>${icon('next', 18)}</a></li>` : ''}
+      </ul>
+    </section>` : ''}
 
     ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Sao lưu ngay</strong></a></p>` : ''}
 

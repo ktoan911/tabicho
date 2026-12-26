@@ -11,6 +11,15 @@ export function today() {
   return ymd(new Date());
 }
 
+/**
+ * Ngày theo giờ địa phương của một mốc thời gian ISO (lưu ở giờ UTC).
+ * Không được cắt 10 ký tự đầu của chuỗi ISO: ở Nhật, từ 0 giờ tới 9 giờ sáng ngày UTC vẫn là hôm trước.
+ */
+export function localDay(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : ymd(d);
+}
+
 export function isYmd(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const d = toDate(s);

@@ -183,12 +183,16 @@ export function spend(db, year = null) {
     { id: 'collection', label: 'Sưu tập khác', value: 0 },
     { id: 'admission', label: 'Chi phí tại điểm tham quan', value: 0 },
     { id: 'charms', label: 'Omamori', value: 0 },
+    { id: 'foods', label: 'Món ăn đã ghi', value: 0 },
+    { id: 'rides', label: 'Vé tàu đã ghi', value: 0 },
     ...EXPENSE_TYPES.map((t) => ({ id: `trip:${t.id}`, label: `Chuyến đi: ${t.vi.toLowerCase()}`, value: 0 })),
   ];
   const get = (id) => rows.find((r) => r.id === id);
   for (const it of db.items) if (inYear(it.date, year)) get(it.kind === 'goshuin' ? 'goshuin' : 'collection').value += num(it.fee);
   for (const v of db.visits) if (inYear(v.date, year)) get('admission').value += num(v.cost);
   for (const c of db.charms || []) if (inYear(c.date, year)) get('charms').value += num(c.price);
+  for (const f of db.foods || []) if (!f.wish && inYear(f.date, year)) get('foods').value += num(f.price);
+  for (const r of db.rides || []) if (inYear(r.date, year)) get('rides').value += num(r.fare);
   for (const e of db.expenses || []) {
     if (!inYear(e.date, year)) continue;
     (get(`trip:${e.type}`) || get('trip:other')).value += num(e.amount);
