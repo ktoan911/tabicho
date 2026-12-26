@@ -46,6 +46,7 @@ export function view() {
           ${field({ name: 'apiKey', label: 'API key', type: 'password', value: saved.apiKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off' })}
           ${field({ name: 'textModel', label: 'Model văn bản', value: saved.textModel || '', full: true, placeholder: AI_DEFAULTS.textModel, hint: 'Để trống để dùng model mặc định.' })}
           ${field({ name: 'visionModel', label: 'Model đọc ảnh', value: saved.visionModel || '', full: true, placeholder: AI_DEFAULTS.visionModel, hint: 'Cần là model nhận được ảnh (vision).' })}
+          ${field({ name: 'speechModel', label: 'Model chuyển giọng nói thành chữ', value: saved.speechModel || '', full: true, placeholder: AI_DEFAULTS.speechModel, hint: 'Dùng cho “Kể bằng giọng nói” trong trang chuyến đi.' })}
           <details class="group">
             <summary>Nâng cao</summary>
             <div class="form">
@@ -88,7 +89,7 @@ export function view() {
           formError(form, 'Địa chỉ API phải bắt đầu bằng https://');
           return;
         }
-        await store.setMeta('ai', { apiKey: f.apiKey, baseUrl: f.baseUrl.replace(/\/+$/, ''), textModel: f.textModel, visionModel: f.visionModel });
+        await store.setMeta('ai', { apiKey: f.apiKey, baseUrl: f.baseUrl.replace(/\/+$/, ''), textModel: f.textModel, visionModel: f.visionModel, speechModel: f.speechModel });
         toast(f.apiKey ? 'Đã lưu cài đặt AI.' : 'Đã lưu. AI đang tắt vì chưa có API key.');
       },
       'ai-test': async (el) => {

@@ -169,7 +169,8 @@ export function listView() {
         const d = tripData(t);
         const upcoming = t.startDate > now;
         const ongoing = t.startDate <= now && (t.endDate || t.startDate) >= now;
-        const cover = t.coverPhotoId || d.visits.find((v) => v.photoIds?.[0])?.photoIds[0];
+        const tripPhotos = d.visits.flatMap((v) => v.photoIds || []);
+        const cover = tripPhotos.includes(t.coverPhotoId) ? t.coverPhotoId : tripPhotos[0];
         const over = budgetState(d.total, t.budget).level === 'over';
         return html`<li><a class="row" href="#/trips/${t.id}">
           <span class="badge g-culture"><span>${tripLength(t)}</span><small>ngày</small></span>

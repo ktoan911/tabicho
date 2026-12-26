@@ -104,7 +104,7 @@ export async function saveMany(entries) {
  * - địa điểm: xoá các lượt ghé (và ảnh của chúng); vật sưu tầm, quẻ, bùa, lịch nhắc giữ lại nhưng bỏ liên kết
  * - lượt ghé, vật sưu tầm, quẻ, bùa: xoá ảnh đính kèm
  * - sổ goshuincho: goshuin trong sổ được giữ lại, bỏ số trang
- * - chuyến đi: lượt ghé được giữ lại, khoản chi của chuyến bị xoá
+ * - chuyến đi: lượt ghé được giữ lại; khoản chi và lịch nhắc đặt vé của chuyến bị xoá
  * - tuyến tự tạo: xoá tiến độ của tuyến
  * - món ăn, lễ hội gắn với địa điểm bị xoá: giữ lại, bỏ liên kết
  */
@@ -141,6 +141,7 @@ export async function remove(store, id) {
   } else if (store === 'trips') {
     for (const r of state.visits) if (r.tripId === id) patch('visits', r, { tripId: null });
     addDel('expenses', state.expenses.filter((e) => e.tripId === id).map((e) => e.id));
+    addDel('reminders', (rec.bookings || []).map((b) => b.reminderId).filter((rid) => rid && maps.reminders.has(rid)));
   } else if (store === 'routes') {
     addDel('progress', state.progress.filter((p) => p.routeId === id).map((p) => p.id));
   }

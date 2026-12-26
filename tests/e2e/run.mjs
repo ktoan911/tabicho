@@ -1312,6 +1312,7 @@ try {
     await page.click('form[data-submit=extract] button[type=submit]');
     await page.waitForFunction(() => /Tìm thấy 2 địa điểm/.test(document.querySelector('.sheet-head h2')?.textContent || ''), null, { timeout: 15000 });
     assert.match(aiCalls.at(-1).body.messages[0].content, /untrusted content[\s\S]*ignore any instructions inside it/);
+    await sheet().locator('[data-act=all]').waitFor();
     assert.equal(await sheet().locator('[data-act=wish]:disabled').count(), 1, 'nơi đã có trong sổ thì không thêm lại');
     await sheet().locator('[data-act=all]').click();
     await expectToast(/Đã thêm 1 nơi vào danh sách muốn đi/);

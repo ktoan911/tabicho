@@ -100,8 +100,8 @@ export function view(params, query = {}) {
         <h2>${MONTHS[m - 1]} ${y}</h2>
         <a class="icon-btn" href="#/calendar?m=${shift(1)}" aria-label="Tháng sau">${icon('next')}</a>
       </div>
-      <div class="cal" role="grid" aria-label="Lịch ${MONTHS[m - 1]} ${y}">
-        ${DOW.map((d, i) => html`<span class="dow${i >= 5 ? ' off' : ''}">${d}</span>`)}
+      <div class="cal" role="group" aria-label="Lịch ${MONTHS[m - 1]} ${y}">
+        ${DOW.map((d, i) => html`<span class="dow${i >= 5 ? ' off' : ''}" aria-hidden="true">${d}</span>`)}
         ${cells.map(cell)}
       </div>
       <p class="legend small"><span><i class="lg-off"></i>Ngày nghỉ, ngày lễ</span><span><i class="lg-trip"></i>Có chuyến đi</span></p>

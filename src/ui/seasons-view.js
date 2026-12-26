@@ -184,7 +184,7 @@ export function view() {
             ${ev.note ? html`<span class="row-meta">${ev.note}</span>` : ''}
           </button>
           <span class="row-end pair">
-            <a class="icon-btn" href="${ev.url || searchUrl(`${ev.name} ${next.start.slice(0, 4)} 日程`)}" target="_blank" rel="noopener" aria-label="Xem lịch chính thức của ${ev.name}">${icon('link', 18)}</a>
+            <a class="icon-btn" href="${/^https?:\/\//i.test(ev.url || '') ? ev.url : searchUrl(`${ev.name} ${next.start.slice(0, 4)} 日程`)}" target="_blank" rel="noopener" aria-label="Xem lịch chính thức của ${ev.name}">${icon('link', 18)}</a>
             ${next.past ? '' : html`<a class="icon-btn" href="${gcalUrl({ title: ev.name, start: next.start, end: next.end, details: ev.note || '' })}" target="_blank" rel="noopener" aria-label="Thêm ${ev.name} vào Google Calendar">${icon('calendar', 18)}</a>`}
           </span>
         </li>`;

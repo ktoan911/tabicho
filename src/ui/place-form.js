@@ -52,7 +52,7 @@ export function openPlaceForm(place = null, preset = {}) {
     <div class="full" data-visit-date${attr('hidden', status !== 'visited')}>${field({ name: 'visitDate', label: 'Ngày đến', type: 'date', value: preset.date || today(), max: today() })}</div>`
       : field({ name: 'wish', label: 'Muốn đi (lại)', type: 'checkbox', value: p.wish, full: true, hint: 'Hiện trong danh sách muốn đi và phần gợi ý gần đây.' })}
     ${field({ name: 'rating', label: 'Đánh giá của bạn', type: 'rating', value: p.rating, full: true })}
-    ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình' })}
+    ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình', hint: 'Thẻ “hoàng hôn”, “bình minh”, “cảnh đêm” dùng được với bộ lọc cảnh ở danh sách địa điểm.' })}
     ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: p.notes, full: true, rows: 3 })}
     ${field({ name: 'url', label: 'Trang web', type: 'url', value: p.url, full: true, placeholder: 'https://' })}
     ${field({ name: 'stayMin', label: 'Thời gian tham quan dự kiến', type: 'number', value: p.stayMin, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric', hint: 'Dùng khi xếp lộ trình.' })}

@@ -219,3 +219,98 @@ test('prompts: nhật ký và tổng kết năm chỉ đưa dữ liệu có th�
   assert.equal(data.luot_ghe, 5);
   assert.equal(data.dau_nam.ten, '寺0');
 });
+
+// ---------- Đợt hai: chuyển giọng nói thành chữ, lịch trình hôm nay, dịch biển, trích địa điểm ----------
+
+import { transcribe } from '../src/lib/ai.js';
+import { todayPrompt, todayResult, signPrompt, signResult, extractPrompt, extractResult, TODAY_INTERESTS } from '../src/lib/ai-prompts.js';
+
+test('transcribe: gửi multipart, thử lại đường dẫn không có /openai khi gặp 404, báo lỗi dễ hiểu', async () => {
+  const cfg = aiConfig({ apiKey: 'k-123' });
+  assert.equal(cfg.speechModel, 'openai/whisper-large-v3-turbo');
+  const blob = new Blob([new Uint8Array(2000)], { type: 'audio/webm;codecs=opus' });
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.includes('/v1/openai/audio')) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ text: '  Xin chào  ' }) };
+  };
+  assert.equal(await transcribe(cfg, blob, { language: 'vi', fetchImpl }), 'Xin chào');
+  assert.deepEqual(calls.map((c) => c.url), ['https://api.deepinfra.com/v1/openai/audio/transcriptions', 'https://api.deepinfra.com/v1/audio/transcriptions']);
+  const form = calls[1].init.body;
+  assert.ok(form instanceof FormData);
+  assert.equal(form.get('model'), 'openai/whisper-large-v3-turbo');
+  assert.equal(form.get('language'), 'vi');
+  assert.equal(form.get('file').name, 'ghi-am.webm');
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer k-123');
+  assert.equal(calls[1].init.headers['Content-Type'], undefined, 'để trình duyệt tự đặt boundary của multipart');
+  // proxy riêng không có đuôi /openai: chỉ gọi một lần
+  const one = [];
+  await assert.rejects(transcribe(aiConfig({ apiKey: 'k', baseUrl: 'https://proxy.example/api' }), blob, { fetchImpl: async (url) => { one.push(url); return { ok: false, status: 404, json: async () => ({}) }; } }), /không có dịch vụ chuyển giọng nói/);
+  assert.deepEqual(one, ['https://proxy.example/api/audio/transcriptions']);
+  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ text: '' }) }) }), /Không nghe ra lời nào/);
+  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) }), /API key không hợp lệ/);
+  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => { throw new TypeError('x'); } }), /Không kết nối được/);
+  await assert.rejects(transcribe(cfg, new Blob([]), { fetchImpl }), /Đoạn ghi âm trống/);
+  await assert.rejects(transcribe(aiConfig({}), blob, { fetchImpl }), /Chưa nhập API key/);
+  assert.equal((await transcribe(cfg, new Blob([new Uint8Array(10)], { type: 'audio/mp4' }), { fetchImpl: async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => ({ text: 'ok' }) }; } })), 'ok');
+  assert.equal(calls.at(-1).init.body.get('file').name, 'ghi-am.m4a');
+});
+
+test('"Hôm nay đi đâu?": lời nhắc mang đủ điều kiện, kết quả được lọc sạch', () => {
+  const p = todayPrompt({ hours: 3, budget: 3000, interest: 'faith', hidden: true, surprise: true, afterWork: true, date: '2027-04-03', startTime: '18:30', origin: 'Nhà, Tokyo (35.690, 139.700)', weather: 'Mưa, 9–14°C, khả năng mưa 85%', season: 'Hoa anh đào', liked: ['清水寺'], visited: ['浅草寺'], wishlist: [{ name: '根津神社', where: 'Tokyo' }] });
+  assert.equal(p.messages.length, 2);
+  assert.equal(p.temperature, 0.9);
+  const user = p.messages[1].content;
+  for (const re of [/Date: 2027-04-03\. Start at 18:30/, /about 3 hours \(an evening after work\)/, /Budget for everything: 3000 yen/, /temples, shrines and collecting goshuin/, /lesser-known/, /surprise trip/, /Weather forecast: Mưa/, /In season now: Hoa anh đào/, /rated highly: \["清水寺"\]/, /Wishlist \(name, area\)/, /Already visited: \["浅草寺"\]/]) assert.match(user, re);
+  assert.match(p.messages[0].content, /Do not state opening hours/);
+  assert.match(p.messages[0].content, /If rain is likely/);
+  assert.equal(todayPrompt({ hours: 6, interest: 'khong-co', date: 'd', startTime: 't', origin: 'o' }).temperature, 0.6);
+  assert.match(todayPrompt({ hours: 6, interest: 'khong-co', date: 'd', startTime: 't', origin: 'o' }).messages[1].content, /No fixed budget/);
+  assert.equal(TODAY_INTERESTS.length, 5);
+
+  const r = todayResult({ title_vi: ' Một buổi ', summary_vi: 'x'.repeat(900), stops: [
+    { type: 'visit', name_ja: '建仁寺', category: 'temple', prefecture_code: 26, start: '9:05', end: '10:00', what_vi: 'Xem tranh', est_cost_yen: 800.4, from_wishlist: 'true' },
+    { type: 'bay', name_ja: 'X', category: 'la', prefecture_code: 99, start: '25:00', end: '', est_cost_yen: -1 },
+    { type: 'eat', name_ja: '', what_vi: 'không tên' },
+    'rác', null,
+  ], rain_plan_vi: null, est_total_yen: '1234' });
+  assert.equal(r.title, 'Một buổi');
+  assert.equal(r.summary.length, 500);
+  assert.equal(r.stops.length, 2);
+  assert.deepEqual(r.stops[0], { type: 'visit', name: '建仁寺', reading: '', category: 'temple', pref: 26, city: '', start: '09:05', end: '10:00', what: 'Xem tranh', cost: 800, fromWishlist: false });
+  assert.deepEqual([r.stops[1].type, r.stops[1].category, r.stops[1].pref, r.stops[1].start, r.stops[1].cost], ['visit', 'other', null, '', null]);
+  assert.equal(r.total, 1234);
+  assert.equal(r.rainPlan, '');
+  assert.deepEqual(todayResult(null), { title: '', summary: '', stops: [], rainPlan: '', total: null });
+  assert.equal(todayResult({ stops: Array.from({ length: 30 }, (_, i) => ({ name_ja: `N${i}` })) }).stops.length, 10);
+});
+
+test('dịch biển và trích địa điểm: lời nhắc và bộ lọc kết quả', () => {
+  const s = signPrompt('data:image/jpeg;base64,AAAA', '清水寺');
+  assert.equal(s.vision, true);
+  assert.match(JSON.stringify(s.messages[1].content), /data:image\/jpeg;base64,AAAA/);
+  assert.match(JSON.stringify(s.messages[1].content), /清水寺/);
+  const sr = signResult({ title_vi: 'T', translation_vi: 'Chùa được dựng năm 778.', summary_vi: 'S', terms: [{ ja: '本堂', reading: 'hondō', meaning_vi: 'chánh điện' }, { ja: '', meaning_vi: 'x' }, { ja: 'a' }, ...Array.from({ length: 10 }, (_, i) => ({ ja: `t${i}`, meaning_vi: 'm' }))], readable: true });
+  assert.equal(sr.readable, true);
+  assert.equal(sr.terms.length, 6);
+  assert.deepEqual(sr.terms[0], { ja: '本堂', reading: 'hondō', meaning: 'chánh điện' });
+  assert.equal(signResult({ translation_vi: 'Có chữ', readable: false }).readable, false);
+  assert.equal(signResult({ translation_vi: '' }).readable, false);
+  assert.equal(signResult(null).readable, false);
+
+  const e = extractPrompt(`${'a'.repeat(7000)} ĐUÔI`);
+  assert.match(e.messages[0].content, /untrusted content/);
+  assert.match(e.messages[0].content, /Include only places that the text explicitly names/);
+  assert.ok(!e.messages[1].content.includes('ĐUÔI'), 'văn bản dài bị cắt ở 6000 ký tự');
+  const er = extractResult({ places: [
+    { name_ja: '伏見稲荷大社', reading: 'Fushimi Inari', category: 'shrine', prefecture_code: 26, city: '京都市', note_vi: 'Cổng đỏ' },
+    { name_ja: '伏見稲荷大社' }, { name_ja: '' }, { name_ja: '<script>alert(1)</script>', category: 'x', prefecture_code: 'abc' },
+  ] });
+  assert.equal(er.length, 2);
+  assert.deepEqual(er[0], { name: '伏見稲荷大社', reading: 'Fushimi Inari', category: 'shrine', pref: 26, city: '京都市', note: 'Cổng đỏ' });
+  assert.deepEqual([er[1].category, er[1].pref], ['other', null]);
+  assert.equal(extractResult([{ name_ja: 'A' }]).length, 1);
+  assert.equal(extractResult({ places: Array.from({ length: 40 }, (_, i) => ({ name_ja: `P${i}` })) }).length, 15);
+  assert.deepEqual(extractResult('rác'), []);
+});
