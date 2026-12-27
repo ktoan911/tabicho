@@ -54,6 +54,14 @@ test('đã đăng nhập: chuyển tiếp đúng nơi, đúng key, và phản h�
   });
 });
 
+test('key dán kèm dấu ngoặc hoặc chữ Bearer vẫn dùng được', async () => {
+  const seen = [];
+  for (const TAVILY_API_KEY of ['"SECRET-tv"', ' Bearer SECRET-tv\n', "'Bearer SECRET-tv'"]) {
+    await withEnv({ TAVILY_API_KEY }, async (_, init) => { seen.push(init.headers.Authorization); return new Response('{}'); }, async () => tavily.POST(asPage('api/tavily', { body: '{}', cookie: await login() })));
+  }
+  assert.deepEqual(seen, Array(3).fill('Bearer SECRET-tv'));
+});
+
 test('giọng nói: đường dẫn có /openai trả 404 thì thử đường dẫn còn lại', async () => {
   const urls = [];
   await withEnv(KEYS, async (url, init) => { urls.push([url, init.headers['Content-Type']]); return new Response('{}', { status: urls.length === 1 ? 404 : 200 }); }, async () => {

@@ -71,10 +71,13 @@ export function parseItem(item) {
   const base = normalFare(sum.fare);
   const legs = moves.map((m) => {
     const f = m.transport.fare || {};
-    const covered = withPass && (m.move.use_commuter_pass === true || (num(f.unit_113) != null && passFare({ unit_114: f.unit_114, unit_112: f.unit_112 }) == null));
+    // Cờ use_commuter_pass bật cho cả chuyến tàu đi quá ga cuối của vé, nên phần có giá "ngoài vé" (114, 112) vẫn phải trả tiền.
+    const outsidePass = num(f.unit_114) != null || num(f.unit_112) != null;
+    const covered = withPass && !outsidePass && (m.move.use_commuter_pass === true || num(f.unit_113) != null);
     const unit = ['unit_114', 'unit_112', 'unit_113', 'unit_48', 'unit_0'].find((u) => num(f[u]) != null);
-    const fare = covered ? 0 : unit && counted(m.transport, unit) ? num(f[unit]) : null;
-    return { line: lineName(m), from: m.from?.name || '', to: m.to?.name || '', fare, extra: extraOf(m.transport), minutes: num(m.move.time), covered };
+    const joined = !covered && !!unit && !counted(m.transport, unit);
+    const fare = covered ? 0 : unit && !joined ? num(f[unit]) : null;
+    return { line: lineName(m), from: m.from?.name || '', to: m.to?.name || '', fare, extra: extraOf(m.transport), minutes: num(m.move.time), covered, joined };
   });
   let pay = base;
   const covered = legs.some((l) => l.covered);

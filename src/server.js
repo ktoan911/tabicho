@@ -20,8 +20,8 @@ export const has = (service) => !!(server().login && server().has?.[service]);
 /** Vì sao chưa dùng được một dịch vụ. */
 export const whyNot = (service) => (server().login ? `Vercel chưa có biến ${ENV[service].join(' và ')}.` : 'Bạn chưa đăng nhập.');
 
-async function keep(next) {
-  if (JSON.stringify(next) !== JSON.stringify(server())) await store.setMeta('server', next);
+async function keep(next, opts) {
+  if (JSON.stringify(next) !== JSON.stringify(server())) await store.setMeta('server', next, opts);
   await dropMovedKeys();
 }
 
@@ -35,7 +35,7 @@ async function ask(init) {
 /** Hỏi lại trạng thái. Mất mạng thì giữ trạng thái cũ. */
 export async function refreshServer() {
   try {
-    await keep({ ...(await ask()), online: true });
+    await keep({ ...(await ask()), online: true }, { quiet: true });
   } catch (err) {
     console.warn('Trạng thái máy chủ:', err);
   }
@@ -57,7 +57,7 @@ export async function logout() {
   await store.setMeta('server', { ...server(), login: false, has: {} });
 }
 
-onLoginNeeded(() => { if (server().login) store.setMeta('server', { ...server(), login: false, has: {} }); });
+onLoginNeeded(() => { if (server().login) store.setMeta('server', { ...server(), login: false, has: {} }, { quiet: true }); });
 
 // ---------- Key cũ còn lưu trên máy ----------
 

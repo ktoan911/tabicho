@@ -185,12 +185,13 @@ export function startSync() {
   let was = syncOn();
   store.onChange(({ remote } = {}) => {
     const on = syncOn();
-    if (on !== was) {
+    const flipped = on !== was;
+    if (flipped) {
       was = on;
       prepared = false;
       set({ phase: on ? 'idle' : 'off', error: null, lastAt: place().lastAt || null });
     }
-    if (!remote) schedule();
+    if (!remote || flipped) schedule();
   });
   window.addEventListener('online', () => syncNow());
   document.addEventListener('visibilitychange', () => syncNow());

@@ -107,7 +107,7 @@ function routeCard(r, i) {
   return html`<li class="plate pad stack fare">
     <div class="section-head"><h3>${r.title || `Cách ${i + 1}`}</h3><strong class="num">${r.pay != null ? fmtYen(r.pay) || '¥0' : 'chưa rõ giá'}</strong></div>
     <p class="small muted">${joinText([r.minutes ? `${r.minutes} phút` : '', r.covered && r.total != null && r.pay != null && r.total > r.pay ? `vé thường ${fmtYen(r.total)}, vé tháng bớt ${fmtYen(r.total - r.pay)}` : ''], ' / ')}</p>
-    <ol class="legs">${r.legs.map((l) => html`<li><span>${joinText([l.from, l.to], ' → ')} <small class="muted">${l.line}</small></span><span class="num">${l.covered ? html`<span class="tag hot">vé tháng</span>` : l.fare != null ? fmtYen(l.fare) || '¥0' : '?'}</span></li>`)}</ol>
+    <ol class="legs">${r.legs.map((l) => html`<li><span>${joinText([l.from, l.to], ' → ')} <small class="muted">${l.line}</small></span><span class="num">${l.covered ? html`<span class="tag hot">vé tháng</span>` : l.fare != null ? fmtYen(l.fare) || '¥0' : l.joined ? html`<small class="muted">gộp chặng sau</small>` : '?'}</span></li>`)}</ol>
     ${r.note ? html`<p class="small">${r.note}</p>` : ''}
     ${r.pay != null ? html`<button type="button" class="btn btn-sm" data-act="to-trip" data-i="${i}">${icon('bag', 18)}<span>Ghi vào chuyến đi</span></button>` : ''}
   </li>`;

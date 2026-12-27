@@ -56,6 +56,10 @@ test('NAVITIME: trừ vé tháng, cộng phụ phí, lấy cách rẻ hơn', () 
   assert.deepEqual(r.legs.map((l) => [l.from, l.to, l.fare, l.covered]), [['北千住', '表参道', 0, true], ['表参道', '渋谷', 168, false]]);
   // Vé suốt rẻ hơn tiền phần ngoài vé tháng: trả giá vé suốt.
   assert.equal(parseItem({ ...ITEM, summary: { move: { fare: { unit_48: 150, unit_114: 168 } } } }).pay, 150);
+  // Tàu chạy thẳng qua ga cuối của vé (中野–新宿): cờ vé tháng vẫn bật cho 新宿–東京, nhưng đoạn đó phải trả tiền.
+  const past = parseItem({ summary: { move: { fare: { unit_48: 1034, unit_113: 0, unit_114: 1034 } } }, fares: [pt('中野', '1'), mv('中央線', { fare: { unit_113: 0 } }, { use_commuter_pass: true }), pt('新宿', '2'), mv('中央線', { fare: { unit_114: 0 }, fare_break: { unit_114: false } }, { use_commuter_pass: true }), pt('東京', '3'), mv('横須賀線', { fare: { unit_112: 1040, unit_114: 1034 } }), pt('鎌倉', '4')], sections: [] });
+  assert.deepEqual(past.legs.map((l) => [l.covered, l.joined, l.fare]), [[true, false, 0], [false, true, null], [false, false, 1034]]);
+  assert.deepEqual([past.total, past.pay, past.covered], [1034, 1034, false]);
   // Không khai vé tháng: chỉ có `sections`, kèm phụ phí tàu nhanh.
   const plain = parseItem({ summary: { move: { time: 9, fare: { unit_0: 1000 } } }, sections: [pt('A', '1'), mv('特急', { fare: { unit_0: 1000 }, fare_detail: [{ id: '130', fare: 760, default_extra_fare: true }, { id: '133', fare: 1500 }] }), pt('B', '2')] });
   assert.deepEqual([plain.total, plain.pay, plain.covered], [1760, 1760, false]);

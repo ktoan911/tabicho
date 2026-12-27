@@ -247,10 +247,11 @@ export async function track(fn) {
 
 export const getMeta = (key, fallback = null) => (key in meta ? meta[key] : fallback);
 
-export async function setMeta(key, value) {
+/** `quiet`: thay đổi không do người dùng bấm, nên không vẽ lại màn hình khi họ đang gõ dở. */
+export async function setMeta(key, value, { quiet = false } = {}) {
   await idb.write([{ store: 'meta', put: { key, value } }]);
   meta = { ...meta, [key]: value };
-  emit();
+  emit(quiet);
 }
 
 /** Ghi một khoá chỉ dùng trên máy này mà không vẽ lại màn hình. */

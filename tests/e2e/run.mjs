@@ -639,6 +639,10 @@ try {
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'DEEPINFRA_API_KEY=sk-cu-1\nTAVILY_API_KEY=tvly-cu-2');
     process.env.APP_PASSWORD = PASSWORD;
     setEnv(['DEEPINFRA_API_KEY']);
+    // Trạng thái máy chủ về muộn khi đang gõ mật khẩu: không được xoá chữ đang gõ.
+    await page.fill('[name=password]', 'dang go do');
+    await page.evaluate(async () => { await (await import('./src/server.js')).refreshServer(); await new Promise((r) => { setTimeout(r, 200); }); });
+    assert.equal(await page.inputValue('[name=password]'), 'dang go do');
     await page.click('[data-act=recheck]');
     await expectToast(/đã có mật khẩu/);
     await page.fill('[name=password]', 'sai mat khau');

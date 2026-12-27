@@ -19,7 +19,8 @@ export const SERVICES = {
   turso: ['TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'],
 };
 export const configured = (service) => SERVICES[service].every((name) => env(name));
-export const secret = env;
+/** Bỏ dấu ngoặc và chữ Bearer hay bị dán kèm theo key. */
+export const secret = (name) => env(name).replace(/^(['"`])(.*)\1$/, '$2').replace(/^Bearer\s+/i, '').trim();
 
 export const json = (status, body, headers = {}) => Response.json(body, { status, headers: { ...NO_STORE, ...headers } });
 export const refuse = (status, message, code) => json(status, { error: { message, code } });
