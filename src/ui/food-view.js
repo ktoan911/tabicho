@@ -5,7 +5,7 @@ import { today, fmtDate, isYmd } from '../lib/dates.js';
 import { fmtYen, matches } from '../lib/text.js';
 import { FOOD_KINDS, foodKind, overall } from '../lib/food.js';
 import { foodPrompt, foodResult } from '../lib/ai-prompts.js';
-import { prefShortJa } from '../data/prefectures.js';
+import { prefName } from '../data/prefectures.js';
 import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, emptyState, photoImg, stars, busy, rerender } from './core.js';
 import { createPhotoPicker, placeField, wirePlaceField, prefOptions } from './widgets.js';
@@ -112,7 +112,7 @@ function foodRow(f) {
   return html`<li><button type="button" class="row" data-act="edit" data-id="${f.id}">
     <span class="badge${f.wish ? ' wish' : ''}">${k.glyph}</span>
     <span class="row-main"><span class="row-title">${f.name}${f.best ? html` <span class="tag hot">ngon nhất</span>` : ''}${f.specialty ? html` <span class="tag">đặc sản</span>` : ''}</span>
-    <span class="row-meta">${joinText([where, f.pref ? prefShortJa(f.pref) : '', f.date ? fmtDate(f.date) : '', f.price ? fmtYen(f.price) : ''], ' / ')}</span>
+    <span class="row-meta">${joinText([where, f.pref ? prefName(f.pref) : '', f.date ? fmtDate(f.date) : '', f.price ? fmtYen(f.price) : ''], ' / ')}</span>
     ${score ? html`<span class="row-meta">${stars(score)} <span class="small">${joinText([f.taste ? `vị ${f.taste}` : '', f.value ? `đáng tiền ${f.value}` : '', f.service ? `phục vụ ${f.service}` : ''])}</span></span>` : ''}</span>
     ${f.photoIds?.[0] ? html`<span class="row-thumb photo">${photoImg(f.photoIds[0])}</span>` : ''}
   </button></li>`;

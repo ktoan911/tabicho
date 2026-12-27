@@ -1,7 +1,7 @@
 // Vé tàu: ước tính giá theo quãng đường, tận dụng vé tháng (定期券), và đường dẫn tra giá thật.
 //
-// Không có API giá vé Nhật nào miễn phí, nên con số ở đây là ƯỚC TÍNH để so các phương án với nhau.
-// Giá thật lấy từ kết quả tìm Google (kèm nguồn) hoặc từ Yahoo!乗換案内.
+// Con số ở đây là ƯỚC TÍNH để so các phương án với nhau khi không tra được giá.
+// Giá thật lấy từ NAVITIME (lib/navitime.js), từ kết quả tìm web (kèm nguồn) hoặc từ Yahoo!乗換案内.
 
 import { distanceKm, hasPos } from './geo.js';
 import { RAIL_DETOUR, stationKey } from './rail.js';
@@ -77,11 +77,17 @@ const passText = (pass) => (pass?.from && pass?.to
   ? `The traveller holds a commuter pass (定期券) between ${pass.from} and ${pass.to}${pass.via ? ` via ${pass.via}` : ''}${pass.stations?.length ? `, covering these stations: ${pass.stations.join('、')}` : ''}. Travel inside that section is free; outside it they pay only from the pass boundary station.`
   : 'The traveller has no commuter pass.');
 
-/** Câu hỏi gửi Google để tìm giá vé. */
+/** Câu hỏi gửi máy tìm kiếm để tìm giá vé. */
 export function fareQuestion({ from, to, date, time, pass }) {
   return `Search the web for the current Japanese train and bus fares and routes from ${from} to ${to}${date ? ` on ${date}` : ''}${time ? ` leaving around ${time}` : ''}.
 ${passText(pass)}
 List 2 to 4 realistic routes including the cheapest one and, if there is a pass, routes that use the pass section. For each leg give the line name in Japanese, boarding and alighting stations, IC or ticket fare in yen, and minutes. Give the real fare found on transit sites (乗換案内, railway company pages), and say so when a fare could not be found. If a limited express or shinkansen surcharge applies, state it separately.`;
+}
+
+/** Các câu tìm ngắn tương ứng, cho máy tìm kiếm chỉ nhận từ khoá. */
+export function fareQueries({ from, to, pass }) {
+  const ends = pass?.from && pass?.to ? [pass.from, pass.to].filter((x) => stationKey(x) !== stationKey(from) && stationKey(x) !== stationKey(to)) : [];
+  return [`${from}から${to} 電車 運賃 IC 所要時間 乗換案内`, ...ends.map((x) => `${x}から${to} 電車 運賃 IC 所要時間`)];
 }
 
 export function farePrompt({ from, to, pass, research }) {

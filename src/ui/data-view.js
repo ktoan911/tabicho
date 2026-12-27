@@ -1,6 +1,6 @@
-// Dữ liệu: sao lưu, khôi phục, xuất CSV, dữ liệu mẫu, xoá toàn bộ.
+// Dữ liệu: nối Turso, sao lưu, khôi phục, xuất CSV, dữ liệu mẫu, xoá toàn bộ.
 
-import { html, icon } from '../dom.js';
+import { html, icon, $ } from '../dom.js';
 import { category, byId, WRITTEN, LIMITED_TYPES, FORTUNES, CHARM_TYPES, EXPENSE_TYPES } from '../models.js';
 import { pref } from '../data/prefectures.js';
 import { today, fmtDate, diffDays, localDay } from '../lib/dates.js';
@@ -13,7 +13,8 @@ import { buildBackup, parseBackup, photoPath, referencedPhotos } from '../lib/ba
 import { buildIndex } from '../lib/stats.js';
 import { storageEstimate, requestPersist } from '../db.js';
 import * as store from '../store.js';
-import { busy, toast, confirmDialog, chooseDialog, saveFile, rerender, reportError } from './core.js';
+import { syncOn, syncNow, syncState, onSync, connect, disconnect, wipeRemote } from '../sync.js';
+import { busy, toast, confirmDialog, chooseDialog, saveFile, rerender, reportError, field, readForm } from './core.js';
 import { loadDemo, removeDemo, hasDemo } from './demo.js';
 import { kindOf } from './items.js';
 
@@ -135,6 +136,44 @@ function csvFiles() {
   ];
 }
 
+const clock = (iso) => new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }).format(new Date(iso));
+
+function syncLine(s) {
+  if (s.phase === 'sync') return s.photosLeft ? `Đang chuyển ảnh, còn ${s.photosLeft} ảnh…` : s.pending ? `Đang lưu lên Turso, còn ${s.pending} mục…` : 'Đang đồng bộ…';
+  if (s.phase === 'error') return `${s.error}${s.pending ? ` Còn ${s.pending} thay đổi chờ gửi, vẫn an toàn trên máy này.` : ''} App sẽ tự thử lại.`;
+  return s.lastAt ? `Mọi thứ đã lưu trên Turso, lần gần nhất ${clock(s.lastAt)}.` : 'Đã nối, chờ đồng bộ lần đầu.';
+}
+
+function tursoSection() {
+  if (syncOn()) {
+    return html`<section class="plate pad stack">
+      <div class="section-head"><h2>Lưu trên Turso</h2><span class="tag hot">đã nối</span></div>
+      <p data-sync aria-live="polite">${syncLine(syncState())}</p>
+      <p class="lede small">Ghi chép và ảnh tự lên Turso ngay sau khi bạn lưu. Máy này giữ thêm một bản để mở nhanh và dùng khi mất mạng.
+        Nối cùng database trên điện thoại và máy tính thì hai bên có dữ liệu giống nhau.</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-act="sync">Đồng bộ ngay</button>
+        <button type="button" class="btn" data-act="turso-off">Ngắt kết nối</button>
+      </div>
+    </section>`;
+  }
+  return html`<section class="plate pad stack">
+    <div class="section-head"><h2>Lưu trên Turso</h2><span class="tag">chưa nối</span></div>
+    <p>Lưu toàn bộ ghi chép và ảnh vào database Turso của bạn, để không mất khi đổi máy và xem được trên nhiều máy.</p>
+    <ol class="guide-steps">
+      <li>Tạo tài khoản và một database ở <a href="https://app.turso.tech" target="_blank" rel="noopener noreferrer">Turso</a>, gói miễn phí có 5 GB.</li>
+      <li>Trong trang của database, chép địa chỉ dạng libsql://… và tạo token có quyền đọc và ghi.</li>
+      <li>Dán cả hai vào đây.</li>
+    </ol>
+    <form class="form" data-submit="turso-on" novalidate>
+      ${field({ name: 'url', label: 'Địa chỉ database', full: true, placeholder: 'libsql://tabicho-ten-ban.turso.io', autocomplete: 'off' })}
+      ${field({ name: 'token', label: 'Token', type: 'password', full: true, placeholder: 'Dán token vào đây', autocomplete: 'off' })}
+      <div class="btn-row"><button type="submit" class="btn btn-primary">Nối và đồng bộ</button></div>
+      <p class="hint">Token chỉ lưu trên máy này và chỉ gửi tới Turso. Các API key không được đưa lên Turso, nên mỗi máy cần nhập key riêng.</p>
+    </form>
+  </section>`;
+}
+
 export async function view() {
   const est = await storageEstimate();
   const lastBackup = store.getMeta('lastBackup', null);
@@ -147,15 +186,16 @@ export async function view() {
     tab: 'home',
     back: '#/settings',
     body: html`<div class="stack-lg">
+      ${tursoSection()}
       <div class="plate pad stack">
         <p>Trên máy này có <strong>${counts.places}</strong> địa điểm, <strong>${counts.visits}</strong> lượt ghé, <strong>${counts.items}</strong> goshuin và <strong>${counts.photos}</strong> ảnh${est.usage ? html`, chiếm khoảng ${mb(est.usage)}` : ''}.</p>
-        <p class="lede small">Dữ liệu chỉ nằm trong trình duyệt của máy này. Xoá dữ liệu trình duyệt, gỡ app hoặc đổi máy là mất, nên hãy sao lưu thường xuyên.
+        <p class="lede small">${syncOn() ? '' : 'Dữ liệu mới chỉ nằm trong trình duyệt của máy này. Xoá dữ liệu trình duyệt, gỡ app hoặc đổi máy là mất, nên hãy nối Turso hoặc sao lưu thường xuyên. '}
           ${est.persisted ? 'Trình duyệt đã cam kết giữ dữ liệu lâu dài.' : html`<button type="button" class="linklike" data-act="persist">Xin trình duyệt giữ dữ liệu lâu dài</button>`}</p>
       </div>
 
       <section class="stack">
         <div class="section-head"><h2>Sao lưu và khôi phục</h2></div>
-        <p class="lede small">${age == null ? 'Bạn chưa sao lưu lần nào.' : age === 0 ? 'Lần sao lưu gần nhất: hôm nay.' : `Lần sao lưu gần nhất: ${age} ngày trước.`} Bản sao lưu là một tệp .zip gồm toàn bộ ghi chép và ảnh (không kèm API key).</p>
+        <p class="lede small">${age == null ? 'Bạn chưa sao lưu lần nào.' : age === 0 ? 'Lần sao lưu gần nhất: hôm nay.' : `Lần sao lưu gần nhất: ${age} ngày trước.`} Bản sao lưu là một tệp .zip gồm toàn bộ ghi chép và ảnh (không kèm API key và token).</p>
         <div class="btn-row">
           <button type="button" class="btn btn-primary grow" data-act="backup">${icon('download', 18)}<span>Tạo bản sao lưu</span></button>
           <label class="btn grow">${icon('upload', 18)}<span>Khôi phục từ tệp</span><input type="file" accept=".zip,application/zip" class="sr" data-change="restore"></label>
@@ -179,7 +219,7 @@ export async function view() {
 
       <section class="stack">
         <div class="section-head"><h2>Xoá toàn bộ</h2></div>
-        <button type="button" class="btn btn-danger" data-act="wipe">${icon('trash', 18)}<span>Xoá mọi dữ liệu trên máy này</span></button>
+        <button type="button" class="btn btn-danger" data-act="wipe">${icon('trash', 18)}<span>Xoá mọi dữ liệu</span></button>
       </section>
     </div>`,
     actions: {
@@ -216,13 +256,39 @@ export async function view() {
         await removeDemo();
         toast('Đã xoá dữ liệu mẫu.');
       }),
+      'turso-on': (form) => busy(form.querySelector('[type=submit]'), async () => {
+        const r = await connect(readForm(form));
+        form.dataset.dirty = '';
+        rerender();
+        toast(`Đã nối. Trên Turso đang có ${r.records} bản ghi và ${r.photos} ảnh${r.bytes ? ` (${mb(r.bytes)})` : ''}.`, { ms: 7000 });
+      }),
+      sync: (el) => busy(el, async () => {
+        toast((await syncNow()) ? 'Đã đồng bộ xong.' : syncState().error || 'Chưa đồng bộ được.');
+      }),
+      'turso-off': async () => {
+        if (!(await confirmDialog('Ngắt kết nối Turso? Dữ liệu trên máy này và trên Turso đều giữ nguyên, nhưng từ giờ hai bên không cập nhật cho nhau nữa.', { ok: 'Ngắt kết nối' }))) return;
+        await disconnect();
+        rerender();
+      },
       wipe: async () => {
-        if (!(await confirmDialog('Xoá toàn bộ địa điểm, lượt ghé, goshuin, ảnh và cài đặt trên máy này? Không hoàn tác được. Hãy sao lưu trước nếu còn cần.', { ok: 'Tôi hiểu, tiếp tục', danger: true }))) return;
-        if (!(await confirmDialog('Xác nhận lần cuối: xoá sạch mọi dữ liệu?', { ok: 'Xoá sạch', danger: true }))) return;
+        const where = syncOn() ? await chooseDialog('Xoá dữ liệu ở đâu?', [
+          { id: 'here', label: 'Chỉ xoá trên máy này', hint: 'Turso vẫn giữ đủ. Nối lại là có lại dữ liệu.', icon: 'trash' },
+          { id: 'all', label: 'Xoá cả trên Turso', hint: 'Các máy khác đang nối cũng mất dữ liệu', icon: 'trash', danger: true },
+        ]) : 'here';
+        if (!where) return;
+        const scope = where === 'all' ? 'trên máy này và trên Turso' : 'trên máy này';
+        if (!(await confirmDialog(`Xoá toàn bộ địa điểm, lượt ghé, goshuin, ảnh và cài đặt ${scope}? Không hoàn tác được. Hãy sao lưu trước nếu còn cần.`, { ok: 'Tôi hiểu, tiếp tục', danger: true }))) return;
+        if (!(await confirmDialog(`Xác nhận lần cuối: xoá sạch dữ liệu ${scope}?`, { ok: 'Xoá sạch', danger: true }))) return;
+        if (where === 'all') await wipeRemote();
+        else if (syncOn()) await disconnect();
         await store.clearAll();
         toast('Đã xoá toàn bộ dữ liệu.');
         location.hash = '#/home';
       },
+    },
+    mount: (root) => {
+      const line = $('[data-sync]', root);
+      return line ? onSync((st) => { line.textContent = syncLine(st); }) : null;
     },
   };
 }

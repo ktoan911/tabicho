@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PREFS, GRID, pref, prefFromAddress, prefShortJa, REGIONS } from '../src/data/prefectures.js';
+import { PREFS, GRID, pref, prefFromAddress, prefName, REGIONS } from '../src/data/prefectures.js';
 import { hasPos } from '../src/lib/geo.js';
 import { schedule, optimize, travelMinutes, gmapsDirectionsUrl, gmapsPlaceUrl } from '../src/lib/planner.js';
 import * as S from '../src/lib/stats.js';
@@ -16,12 +16,14 @@ test('prefectures: đủ 47 tỉnh, mã liên tục, ô bản đồ không trùn
   assert.equal(cells.size, 47);
   for (const p of PREFS) {
     assert.ok(p.x >= 0 && p.x < GRID.cols && p.y >= 0 && p.y < GRID.rows, `${p.ja} nằm ngoài lưới`);
-    assert.equal([...p.short].length, 2, `${p.ja}: tên ngắn phải dài 2 ký tự`);
+    assert.equal(p.tile.replace('/', ''), p.romaji, `${p.ja}: chữ trong ô phải khớp romaji`);
+    assert.ok(p.tile.split('/').every((t) => t.length <= 5), `${p.ja}: mỗi dòng tối đa 5 chữ`);
     assert.ok(REGIONS.some((r) => r.id === p.region));
   }
   assert.equal(pref(13).ja, '東京都');
-  assert.equal(prefShortJa(1), '北海道');
-  assert.equal(prefShortJa(27), '大阪');
+  assert.equal(prefName(1), 'Hokkaido');
+  assert.equal(prefName(27), 'Osaka');
+  assert.equal(prefName(99), '');
 });
 
 test('prefectures: suy ra tỉnh từ địa chỉ', () => {
@@ -188,7 +190,7 @@ test('stats: tổng, theo năm, theo tỉnh, chi tiêu', () => {
 
 test('models: danh mục không trùng id và chữ kanji', () => {
   assert.equal(new Set(CATEGORIES.map((c) => c.id)).size, CATEGORIES.length);
-  assert.equal(new Set(CATEGORIES.map((c) => c.glyph)).size, CATEGORIES.length);
+  assert.equal(new Set(CATEGORIES.map((c) => c.icon)).size, CATEGORIES.length);
   assert.equal(new Set(KINDS.map((k) => k.id)).size, KINDS.length);
 });
 

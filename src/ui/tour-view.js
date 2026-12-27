@@ -1,18 +1,18 @@
-// Gợi ý tour nhiều ngày: xem thời tiết, tìm Google, rồi nhờ AI xếp lịch từng ngày; lưu thành chuyến đi.
+// Gợi ý tour nhiều ngày: xem thời tiết, tìm web, rồi nhờ AI xếp lịch từng ngày; lưu thành chuyến đi.
 
 import { html, icon, joinText, attr } from '../dom.js';
 import { byId } from '../models.js';
 import { today, addDays, fmtDate, fmtDateLong, isYmd } from '../lib/dates.js';
 import { fmtYen } from '../lib/text.js';
 import { hasPos } from '../lib/geo.js';
-import { prefShortJa, PREFS } from '../data/prefectures.js';
+import { prefName, PREFS } from '../data/prefectures.js';
 import { ENTRY_TYPES } from '../lib/timeline.js';
 import { buildIndex } from '../lib/stats.js';
-import { tourQuestion, tourPrompt, tourResult } from '../lib/ai-prompts.js';
+import { tourQuestion, tourQueries, tourPrompt, tourResult } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
 import { field, readForm, formError, toast, busy, rerender, scrollAfterRender } from './core.js';
 import { needAi, askJson } from './ai-ui.js';
-import { searchOn, googleSearch, sourcesBlock, NO_SEARCH, getPass, weatherFor, weatherLines, prefSpot, placeSpot, locatePlaces } from './tools.js';
+import { searchOn, webSearch, sourcesBlock, NO_SEARCH, getPass, weatherFor, weatherLines, prefSpot, placeSpot, locatePlaces } from './tools.js';
 
 const nextSaturday = () => {
   let d = today();
@@ -45,11 +45,11 @@ async function makeTour(f) {
   Object.assign(state, { form: f, tour: null, found: null, weather: [], note: '' });
 
   const spot = f.area ? areaSpot(f.area) : null;
-  setStatus(searchOn() ? 'Đang tìm Google và xem thời tiết…' : 'Đang xem thời tiết…');
+  setStatus(searchOn() ? 'Đang tìm web và xem thời tiết…' : 'Đang xem thời tiết…');
   const [weather, found] = await Promise.all([
     spot ? weatherFor(spot, t.startDate, t.endDate).then((w) => weatherLines(spot.label, w)).catch(() => []) : [],
-    searchOn() ? googleSearch(tourQuestion(t)).catch((err) => {
-      state.note = `Không tìm được Google: ${err.message}`;
+    searchOn() ? webSearch({ question: tourQuestion(t), queries: tourQueries(t) }).catch((err) => {
+      state.note = `Không tìm được trên web: ${err.message}`;
       return null;
     }) : null,
   ]);
@@ -60,7 +60,7 @@ async function makeTour(f) {
     ...t, weather, research: found?.text || '',
     liked: db.places.filter((p) => p.rating >= 4).map((p) => p.name),
     visited: db.places.filter((p) => idx.visited(p.id)).map((p) => p.name),
-    wishlist: db.places.filter((p) => p.wish || !idx.visited(p.id)).map((p) => ({ name: p.name, where: joinText([prefShortJa(p.pref), p.city], ' ') })),
+    wishlist: db.places.filter((p) => p.wish || !idx.visited(p.id)).map((p) => ({ name: p.name, where: joinText([prefName(p.pref), p.city], ' ') })),
   })), t);
   if (!state.tour.days.length) {
     state.tour = null;
@@ -84,14 +84,14 @@ function tourBlock() {
         <span class="badge">${(byId(ENTRY_TYPES, s.type) || ENTRY_TYPES[1]).glyph}</span>
         <span class="row-main vstack">
           <span class="row-title">${s.name}${s.start ? html`<span class="reading">${joinText([s.start, s.end], '–')}</span>` : ''}</span>
-          <span class="row-meta">${joinText([s.reading, s.type !== 'move' && s.pref ? prefShortJa(s.pref) : '', s.cost ? `khoảng ${fmtYen(s.cost)}` : '', s.fromWishlist ? 'trong danh sách muốn đi' : ''], ' / ')}</span>
+          <span class="row-meta">${joinText([s.reading, s.type !== 'move' && s.pref ? prefName(s.pref) : '', s.cost ? `khoảng ${fmtYen(s.cost)}` : '', s.fromWishlist ? 'trong danh sách muốn đi' : ''], ' / ')}</span>
           ${s.what ? html`<span class="small">${s.what}</span>` : ''}
         </span>
       </div>`)}`)}</div>
     ${tour.tips.length ? html`<div class="notice"><strong>Mẹo tiết kiệm</strong><ul class="tips">${tour.tips.map((x) => html`<li>${x}</li>`)}</ul></div>` : ''}
     <button type="button" class="btn btn-primary btn-block" data-act="save">${icon('bag', 18)}<span>Lưu thành chuyến đi</span></button>
     ${sourcesBlock(found)}
-    <p class="ai-note">${found ? 'AI xếp lịch từ kết quả tìm Google.' : 'Tour này chưa được đối chiếu với Google, chỉ dựa trên kiến thức chung của AI.'} Giờ tàu, giờ mở cửa và chi phí là ước lượng: hãy kiểm tra lại trước khi đi.</p>
+    <p class="ai-note">${found ? 'AI xếp lịch từ kết quả tìm web.' : 'Tour này chưa được đối chiếu với thông tin trên web, chỉ dựa trên kiến thức chung của AI.'} Giờ tàu, giờ mở cửa và chi phí là ước lượng: hãy kiểm tra lại trước khi đi.</p>
   </section>`;
 }
 

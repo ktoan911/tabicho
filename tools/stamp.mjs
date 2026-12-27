@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(fileURLToPath(import.meta.url), '..', '..');
 const INCLUDE_DIRS = ['css', 'src', 'vendor', 'assets'];
 const INCLUDE_FILES = ['index.html', 'manifest.webmanifest'];
-const SKIP = /(^|\/)(\.DS_Store|LICENSE|OFL\.txt)$|\.map$/;
+const SKIP = /(^|\/)(\.DS_Store|LICENSE[^/]*|OFL\.txt)$|\.map$/;
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {

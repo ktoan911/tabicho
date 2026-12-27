@@ -3,7 +3,7 @@
 import { fmtDate, fmtDateLong, diffDays } from './dates.js';
 import { fmtYen } from './text.js';
 import { category } from '../models.js';
-import { prefShortJa } from '../data/prefectures.js';
+import { prefName } from '../data/prefectures.js';
 
 const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -44,7 +44,7 @@ export function tripText(trip, days, { total = 0 } = {}) {
     lines.push('', fmtDateLong(day.date));
     for (const s of day.stops) {
       const p = s.place;
-      lines.push(`- ${s.time ? `${s.time} ` : ''}${p.name}${p.reading ? ` (${p.reading})` : ''}${p.pref ? `, ${prefShortJa(p.pref)}` : ''}`);
+      lines.push(`- ${s.time ? `${s.time} ` : ''}${p.name}${p.reading ? ` (${p.reading})` : ''}${p.pref ? `, ${prefName(p.pref)}` : ''}`);
       if (s.notes) lines.push(`  ${s.notes.replace(/\n+/g, ' ')}`);
     }
   }
@@ -62,8 +62,8 @@ export function tripHtml(trip, days, { total = 0 } = {}) {
   const stop = (s) => {
     const cat = category(s.place.category);
     return `<article>
-      <h3><span class="g">${escHtml(cat.glyph)}</span>${escHtml(s.place.name)}${s.place.reading ? ` <small>${escHtml(s.place.reading)}</small>` : ''}</h3>
-      <p class="meta">${escHtml([s.time, cat.vi, prefShortJa(s.place.pref), s.place.city].filter(Boolean).join(' / '))}</p>
+      <h3>${escHtml(s.place.name)}${s.place.reading ? ` <small>${escHtml(s.place.reading)}</small>` : ''}</h3>
+      <p class="meta">${escHtml([s.time, cat.vi, prefName(s.place.pref), s.place.city].filter(Boolean).join(' / '))}</p>
       ${s.notes ? `<p class="notes">${escHtml(s.notes)}</p>` : ''}
       ${s.photos?.length ? `<div class="photos">${s.photos.map((src) => `<img src="${escHtml(src)}" alt="">`).join('')}</div>` : ''}
     </article>`;

@@ -1,8 +1,10 @@
 // Bản đồ Leaflet: lớp nền, ghim dạng huy hiệu, vị trí của tôi.
 
-import { html, esc, joinText } from '../dom.js';
+import { html, esc, icon, joinText } from '../dom.js';
 import { category } from '../models.js';
 import { hasPos, bounds } from '../lib/geo.js';
+import { romajiName } from '../lib/text.js';
+import { STYLE_URL, romajiStyle } from '../lib/romaji-map.js';
 import { currentPosition, reportError } from './core.js';
 
 export const mapAvailable = () => typeof globalThis.L !== 'undefined';
@@ -10,15 +12,52 @@ export const mapAvailable = () => typeof globalThis.L !== 'undefined';
 const JAPAN = { center: [36.2, 138.0], zoom: 5 };
 let lastView = null; // nhớ khung nhìn giữa các lần vẽ lại
 
-function baseLayers(L) {
-  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, crossOrigin: true,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
+
+let vectorReady = null;
+
+function addTag(tag, props) {
+  return new Promise((resolve, reject) => {
+    const el = Object.assign(document.createElement(tag), props, { onload: resolve, onerror: () => reject(new Error('Không nạp được thư viện bản đồ.')) });
+    document.head.append(el);
   });
-  const gsiAttr = '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
-  const pale = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, minZoom: 5, crossOrigin: true, attribution: gsiAttr });
-  const std = L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', { maxZoom: 18, minZoom: 5, crossOrigin: true, attribution: gsiAttr });
-  return { OpenStreetMap: osm, 'GSI 淡色地図': pale, 'GSI 標準地図': std };
+}
+
+/** Nạp MapLibre khi lần đầu mở bản đồ (thư viện khá nặng), rồi tải kiểu bản đồ chữ Latinh. */
+function loadVector() {
+  vectorReady ||= (async () => {
+    const res = await fetch(STYLE_URL);
+    if (!res.ok) throw new Error(`Kiểu bản đồ: HTTP ${res.status}`);
+    const style = romajiStyle(await res.json());
+    await Promise.all([addTag('link', { rel: 'stylesheet', href: 'vendor/maplibre/maplibre-gl.css' }), addTag('script', { src: 'vendor/maplibre/maplibre-gl-csp.js' })]);
+    globalThis.maplibregl.setWorkerUrl(new URL('vendor/maplibre/maplibre-gl-csp-worker.js', document.baseURI).href);
+    await addTag('script', { src: 'vendor/maplibre/leaflet-maplibre-gl.js' });
+    return style;
+  })().catch((err) => {
+    vectorReady = null;
+    throw err;
+  });
+  return vectorReady;
+}
+
+/** Nền dự phòng khi máy không vẽ được nền chính: bản đồ tiếng Anh của Cục Địa lý Nhật Bản, kém chi tiết hơn. */
+const plainLayer = (L) => L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/english/{z}/{x}/{y}.png', {
+  maxZoom: 19, minNativeZoom: 5, maxNativeZoom: 11, crossOrigin: true,
+  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">GSI Japan</a>',
+});
+
+async function addBase(L, map, onTileError) {
+  try {
+    const style = await loadVector();
+    if (map.gone) return;
+    const layer = L.maplibreGL({ style, attributionControl: false }).addTo(map);
+    layer.getMaplibreMap().on('error', onTileError);
+    map.attributionControl.addAttribution(`<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenMapTiles ${OSM}`);
+  } catch (err) {
+    if (map.gone) return;
+    console.warn('Dùng nền bản đồ dự phòng:', err);
+    plainLayer(L).on('tileerror', onTileError).addTo(map);
+  }
 }
 
 /**
@@ -37,12 +76,10 @@ export function createMap(el, opts = {}) {
   const removeMap = map.remove.bind(map);
   map.remove = () => {
     map._animatingZoom = false;
+    map.gone = true;
     return removeMap();
   };
   map.attributionControl.setPrefix(false);
-  const layers = baseLayers(L);
-  layers.OpenStreetMap.addTo(map);
-  L.control.layers(layers, null, { position: 'topright', collapsed: true }).addTo(map);
   const view = (opts.remember && lastView) || { center: opts.center || JAPAN.center, zoom: opts.zoom || JAPAN.zoom };
   map.setView(view.center, view.zoom);
   if (opts.remember) {
@@ -53,29 +90,30 @@ export function createMap(el, opts = {}) {
   }
   // Khi mất mạng ô bản đồ không tải được: báo một lần cho người dùng biết lý do.
   let warned = false;
-  for (const layer of Object.values(layers)) {
-    layer.on('tileerror', () => {
-      if (warned || navigator.onLine !== false) return;
-      warned = true;
-      const note = document.createElement('div');
-      note.className = 'notice';
-      note.style.margin = '8px 0 0';
-      note.textContent = 'Đang không có mạng nên nền bản đồ có thể trống. Các ghim vẫn đúng vị trí.';
-      el.after(note);
-    });
-  }
+  addBase(L, map, () => {
+    if (warned || map.gone || navigator.onLine !== false) return;
+    warned = true;
+    const note = document.createElement('div');
+    note.className = 'notice';
+    note.style.margin = '8px 0 0';
+    note.textContent = 'Đang không có mạng nên nền bản đồ có thể trống. Các ghim vẫn đúng vị trí.';
+    el.after(note);
+  });
   return map;
 }
 
 export const hadSavedView = () => !!lastView;
 
-/** Ghim dạng huy hiệu tròn có chữ kanji của loại địa điểm. */
+/** Tên hiện trên bản đồ: romaji, chưa có thì ghi loại địa điểm (không hiện chữ Hán). */
+export const mapName = (place) => romajiName(place) || `${category(place?.category).vi} (chưa có romaji)`;
+
+/** Ghim dạng huy hiệu tròn có biểu tượng của loại địa điểm. */
 export function placeIcon(place, { visited = true } = {}) {
   const L = globalThis.L;
   const cat = category(place.category);
   return L.divIcon({
     className: 'pin',
-    html: `<span class="badge sm g-${cat.group}${visited ? '' : ' wish'}">${esc(cat.glyph)}</span>`,
+    html: `<span class="badge sm g-${cat.group}${visited ? '' : ' wish'}">${icon(cat.icon, 15)}</span>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
     popupAnchor: [0, -14],
@@ -124,8 +162,8 @@ export function mountJourney(el, stops) {
   if (!map) return null;
   const L = globalThis.L;
   L.polyline(pts.map((s) => [s.place.lat, s.place.lng]), { color: '#257de0', weight: 4, opacity: 0.85 }).addTo(map);
-  pts.forEach((s, i) => L.marker([s.place.lat, s.place.lng], { icon: numberIcon(String(i + 1)), title: s.place.name }).addTo(map)
-    .bindPopup(popupHtml(s.place.name, joinText([s.date?.slice(5).split('-').reverse().join('/'), s.time], ' '), `#/places/${s.place.id}`)));
+  pts.forEach((s, i) => L.marker([s.place.lat, s.place.lng], { icon: numberIcon(String(i + 1)), title: mapName(s.place) }).addTo(map)
+    .bindPopup(popupHtml(mapName(s.place), joinText([s.date?.slice(5).split('-').reverse().join('/'), s.time], ' '), `#/places/${s.place.id}`)));
   fitTo(map, pts.map((s) => s.place), { maxZoom: 14 });
   return () => map.remove();
 }

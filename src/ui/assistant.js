@@ -135,7 +135,7 @@ async function send(text) {
     }
     const inner = []; // các lượt tra cứu và sửa lỗi, chỉ dùng trong lần trả lời này
     let retried = false;
-    const found = []; // kết quả tìm Google, để hiện nguồn dưới câu trả lời
+    const found = []; // kết quả tìm web, để hiện nguồn dưới câu trả lời
     for (let round = 1; round <= MAX_ROUNDS; round++) {
       const db = store.snapshot();
       const snap = compactSnapshot(db, { refOf: refs.of });
@@ -245,7 +245,7 @@ export function view() {
         <p class="lede">Ra lệnh hoặc hỏi. Trợ lý đọc được mọi ghi chép của bạn và làm giúp: ghi nơi đã đến, goshuin, nhật ký, món ăn, chi tiêu, lên tour, sắp thứ tự đi, tra giá vé và thời tiết.</p>
         <label class="ai-drop">${icon('camera', 24)}<span><strong>Gửi ảnh goshuin</strong><small>Chọn nhiều ảnh cùng lúc, trợ lý đọc tên chùa, ngày rồi tự thêm vào sổ.</small></span><input type="file" accept="image/*" multiple class="sr" data-change="attach"></label>
         <div class="starters">${ASSISTANT_STARTERS.map((s) => html`<button type="button" class="btn" data-act="starter">${s}</button>`)}</div>
-        <p class="ai-note">${AI_PRIVACY} ${searchOn() ? 'Khi cần, trợ lý tìm Google bằng key Gemini của bạn.' : 'Chưa có key Gemini nên trợ lý chưa tìm Google được, có thể sai về giờ mở cửa hay giá vé.'}</p>
+        <p class="ai-note">${AI_PRIVACY} ${searchOn() ? 'Khi cần, trợ lý tìm trên web bằng key của bạn.' : 'Chưa có key tìm web nên trợ lý chưa tra trên web được, có thể sai về giờ mở cửa hay giá vé.'}</p>
       </div>`}
       <form class="chat-input" data-submit="send">
         ${queue.length && !pending ? html`<div class="ai-queue">${queue.map((n) => html`<span class="ai-thumb"><img src="${photos.get(n).url}" alt="Ảnh ${n}"><button type="button" data-act="unattach" data-n="${n}" aria-label="Bỏ ảnh ${n}">${icon('x', 14)}</button></span>`)}</div>` : ''}
@@ -257,9 +257,8 @@ export function view() {
     </div>`;
 
   return {
-    title: 'Trợ lý AI',
-    tab: 'home',
-    back: '#/home',
+    title: 'Hỏi AI',
+    tab: 'ai',
     top: convo.length ? html`<button type="button" class="icon-btn" data-act="clear" aria-label="Xoá hội thoại">${icon('trash')}</button>` : '',
     body,
     actions: {

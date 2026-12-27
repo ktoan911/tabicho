@@ -16,7 +16,7 @@ export const GUIDES = {
       'Vừa nhận dấu: bấm “Thêm goshuin”.',
       'Nơi đã đi từ lâu hoặc muốn đi: bấm nút “Địa điểm” ở góc dưới.',
     ],
-    tips: ['Phần “Đi tiếp gần đó” lấy nơi bạn ghé gần đây nhất làm tâm. Bấm “Tìm thêm” để đổi tâm hoặc bán kính.', 'Thanh trên cùng mở trợ lý AI: gõ lệnh hoặc gửi ảnh, app tự ghi giúp.'],
+    tips: ['Phần “Đi tiếp gần đó” lấy nơi bạn ghé gần đây nhất làm tâm. Bấm “Tìm thêm” để đổi tâm hoặc bán kính.', 'Nút “Hỏi AI” to ở giữa thanh dưới: gõ lệnh hoặc gửi ảnh, app tự ghi giúp.'],
     see: ['places', 'goshuin', 'nearby', 'ai'],
   },
   places: {
@@ -39,16 +39,16 @@ export const GUIDES = {
   },
   goshuin: {
     title: 'Goshuin',
-    what: 'Album các dấu bạn đã nhận.',
+    what: 'Album các dấu bạn đã nhận, và danh sách chùa, đền đã đến hoặc muốn đến.',
     steps: ['Bấm nút “Goshuin” ở góc dưới và thêm ảnh.', 'Bấm “Đọc goshuin từ ảnh bằng AI” để app điền tên chùa và ngày.', 'So lại với ảnh rồi lưu.'],
-    tips: ['Có nhiều dấu cùng lúc thì gửi hết ảnh cho trợ lý AI và gõ “thêm các chùa này”.', 'Khi lưu, app ghi luôn một lượt ghé vào ngày đó.'],
+    tips: ['Có nhiều dấu cùng lúc thì gửi hết ảnh cho trợ lý AI và gõ “thêm các chùa này”.', 'Khi lưu, app ghi luôn một lượt ghé vào ngày đó.', 'Mở “Chùa và đền” rồi chọn “Đã đến, chưa có goshuin” để xem nơi nào còn thiếu dấu.'],
     see: ['ai', 'home'],
   },
   nearby: {
     title: 'Đi tiếp gần đó',
-    what: 'Tìm nơi chưa đi quanh một điểm, từ danh sách của bạn hoặc từ Google.',
-    steps: ['Chọn tâm: “Vị trí hiện tại” hoặc “Quanh một địa điểm”.', 'Chọn bán kính.', 'Bấm nút “Đi” bên cạnh nơi muốn ghé để đưa vào thứ tự đi.', 'Muốn tìm nơi chưa có trong sổ thì bấm “Tìm Google và nhờ AI gợi ý”.'],
-    tips: ['Chưa có key Gemini thì nút cuối là “Nhờ AI gợi ý”, không tìm Google.'],
+    what: 'Tìm nơi chưa đi quanh một điểm, từ danh sách của bạn hoặc từ web.',
+    steps: ['Chọn tâm: “Vị trí hiện tại” hoặc “Quanh một địa điểm”.', 'Chọn bán kính.', 'Bấm nút “Đi” bên cạnh nơi muốn ghé để đưa vào thứ tự đi.', 'Muốn tìm nơi chưa có trong sổ thì bấm “Tìm web và nhờ AI gợi ý”.'],
+    tips: ['Chưa có key tìm web thì nút cuối là “Nhờ AI gợi ý”, không tìm web.'],
     see: ['planner', 'settings'],
   },
   trips: {
@@ -72,9 +72,9 @@ export const GUIDES = {
   },
   tour: {
     title: 'Gợi ý tour',
-    what: 'AI lên lịch từng ngày cho chuyến một đến bảy ngày, dựa vào kết quả tìm Google và thời tiết.',
+    what: 'AI lên lịch từng ngày cho chuyến một đến bảy ngày, dựa vào kết quả tìm web và thời tiết.',
     steps: ['Chọn ngày đi, số ngày, nơi xuất phát. Nơi đến bỏ trống thì AI chọn.', 'Ghi điều bạn thích và ngân sách.', 'Bấm “Lên tour” rồi chờ, thường mất một hai phút.', 'Ưng thì bấm “Lưu thành chuyến đi”.'],
-    tips: ['Muốn tìm Google thật thì nhập key Gemini trong Cài đặt.', 'Giờ tàu và giờ mở cửa là ước lượng, hãy kiểm tra lại trước khi đi.'],
+    tips: ['Muốn tìm web thật thì nhập key Tavily hoặc Gemini trong Cài đặt.', 'Giờ tàu và giờ mở cửa là ước lượng, hãy kiểm tra lại trước khi đi.'],
     see: ['trips', 'weather', 'settings'],
   },
   planner: {
@@ -87,8 +87,8 @@ export const GUIDES = {
   rail: {
     title: 'Tàu và vé tháng',
     what: 'Tra giá vé tàu và tìm cách đi trùng đoạn vé tháng để trả ít tiền nhất.',
-    steps: ['Bấm “Khai báo vé tháng”, nhập ga đầu, ga cuối và tuyến.', 'Bấm “Nhờ AI điền các ga ở giữa” rồi đối chiếu lại.', 'Bấm “Tìm vị trí các ga” để app tính được khoảng cách.', 'Nhập nơi đi, nơi đến rồi bấm “Tìm cách đi rẻ nhất”.'],
-    tips: ['Giá do AI đọc từ Google nên có thể sai. Bấm “Xem giá trên Yahoo!乗換案内” để đối chiếu.', 'Bấm “Ghi vào chuyến đi” để đưa cách đi vào lịch trình.'],
+    steps: ['Vào Cài đặt nhập key NAVITIME để có giá thật.', 'Bấm “Khai báo vé tháng”, nhập ga đầu và ga cuối.', 'Bấm “Chọn đúng tuyến trên vé”, app tự ghi tuyến và các ga.', 'Nhập nơi đi, nơi đến rồi bấm “Tìm cách đi rẻ nhất”.'],
+    tips: ['Chưa có key NAVITIME thì giá do AI đọc từ kết quả tìm web nên có thể sai. Bấm “Xem giá trên Yahoo!乗換案内” để đối chiếu.', 'Bấm “Ghi vào chuyến đi” để đưa cách đi vào lịch trình.'],
     see: ['planner', 'trips', 'settings'],
   },
   weather: {
@@ -102,7 +102,7 @@ export const GUIDES = {
     title: 'Bản đồ',
     what: 'Mọi nơi đã đến và muốn đi trên bản đồ, kèm thứ tự đi đang xếp và bản đồ 47 tỉnh.',
     steps: ['Chọn “Đã đến” hoặc “Muốn đi” để lọc ghim.', 'Chạm một ghim để mở địa điểm.', 'Chạm một ô tỉnh ở phần dưới để xem bạn đã đi những đâu trong tỉnh.'],
-    tips: ['Nơi chưa đặt vị trí thì không có ghim. Mở địa điểm, bấm sửa rồi “Đặt vị trí”.'],
+    tips: ['Nơi chưa đặt vị trí thì không có ghim. Mở địa điểm, bấm sửa rồi “Đặt vị trí”.', 'Bản đồ chỉ dùng chữ Latinh. Nơi mới có tên chữ Hán thì bấm “Nhờ AI ghi romaji”.'],
     see: ['places', 'planner'],
   },
   diary: {
@@ -120,7 +120,7 @@ export const GUIDES = {
     see: ['places', 'diary'],
   },
   ai: {
-    title: 'Trợ lý AI',
+    title: 'Hỏi AI',
     what: 'Ra lệnh bằng lời thường hoặc gửi ảnh, trợ lý đọc dữ liệu của bạn và tự làm giúp.',
     steps: [
       'Lần đầu dùng, vào Cài đặt nhập key DeepInfra.',
@@ -128,28 +128,29 @@ export const GUIDES = {
       'Bấm hình máy ảnh để gửi một hoặc nhiều ảnh goshuin, rồi gõ “thêm các chùa này”.',
       'Xem danh sách việc trợ lý đã làm. Sai thì bấm “Hoàn tác”.',
     ],
-    tips: ['Muốn trợ lý tìm Google thì nhập thêm key Gemini.', 'Trợ lý có thể đọc sai chữ trong ảnh, nên xem lại tên chùa và ngày.'],
+    tips: ['Muốn trợ lý tìm web thì nhập thêm key Tavily hoặc Gemini.', 'Trợ lý có thể đọc sai chữ trong ảnh, nên xem lại tên chùa và ngày.'],
     see: ['settings', 'home'],
   },
   settings: {
     title: 'Cài đặt',
-    what: 'Bật AI và tìm Google, đặt vị trí nhà, đổi giao diện, sao lưu.',
-    steps: ['Dán key DeepInfra, bấm “Kiểm tra kết nối” rồi “Lưu”.', 'Dán key Gemini, bấm “Thử tìm Google” rồi “Lưu key Gemini”.', 'Đặt vị trí nhà để app tính khoảng cách và thứ tự đi từ nhà.'],
-    tips: ['Key chỉ lưu trên máy này và không nằm trong tệp sao lưu.'],
+    what: 'Bật AI, tìm web và giá vé thật, đặt vị trí nhà, đổi giao diện, nối Turso.',
+    steps: ['Dán key DeepInfra, bấm “Kiểm tra kết nối” rồi “Lưu”.', 'Dán key Tavily hoặc Gemini, bấm “Thử tìm web” rồi “Lưu key tìm web”.', 'Dán key RapidAPI, bấm “Thử tính vé tháng” rồi “Lưu key NAVITIME”.', 'Đặt vị trí nhà để app tính khoảng cách và thứ tự đi từ nhà.'],
+    tips: ['Key chỉ lưu trên máy này, không nằm trong tệp sao lưu và không lên Turso.'],
     see: ['ai', 'data'],
   },
   data: {
     title: 'Dữ liệu',
-    what: 'Sao lưu, khôi phục hoặc xoá dữ liệu của app.',
-    steps: ['Bấm “Tạo bản sao lưu” và cất tệp ở nơi khác, như Drive hoặc iCloud.', 'Đổi máy: mở app trên máy mới, bấm “Khôi phục từ tệp”.'],
-    tips: ['Dữ liệu chỉ nằm trong trình duyệt của máy này. Xoá dữ liệu trình duyệt là mất, nên hãy sao lưu thường xuyên.', 'Ghi chép từ các mục đã bỏ (omikuji, omamori, sổ goshuincho, hành hương…) vẫn nằm trong bản sao lưu.'],
+    what: 'Lưu mọi thứ trên Turso, sao lưu, khôi phục hoặc xoá dữ liệu của app.',
+    steps: ['Tạo một database ở Turso, dán địa chỉ và token rồi bấm “Nối và đồng bộ”.', 'Máy thứ hai: dán cùng địa chỉ và token là có đủ dữ liệu.', 'Muốn có thêm một bản riêng: bấm “Tạo bản sao lưu” và cất tệp ở nơi khác, như Drive hoặc iCloud.', 'Có tệp sao lưu thì bấm “Khôi phục từ tệp” để lấy lại dữ liệu.'],
+    tips: ['Chưa nối Turso thì dữ liệu chỉ nằm trong trình duyệt của máy này, xoá dữ liệu trình duyệt là mất.', 'Mất mạng vẫn dùng được, có mạng lại thì app tự gửi lên Turso.', 'Ghi chép từ các mục đã bỏ (omikuji, omamori, sổ goshuincho, hành hương…) vẫn nằm trong bản sao lưu.'],
     see: ['settings'],
   },
 };
 
-/** Các mục trên trang Hướng dẫn, gom theo năm thẻ của app. */
+/** Các mục trên trang Hướng dẫn, gom theo các thẻ của app. */
 export const GUIDE_GROUPS = [
-  { title: 'Đã đến', keys: ['home', 'places', 'places/:id', 'goshuin', 'nearby'] },
+  { title: 'Đã đến', keys: ['home', 'places', 'places/:id', 'nearby'] },
+  { title: 'Goshuin', keys: ['goshuin'] },
   { title: 'Kế hoạch', keys: ['trips', 'trips/:id', 'tour', 'planner', 'rail', 'weather'] },
   { title: 'Bản đồ, nhật ký, tổng kết', keys: ['map', 'diary', 'summary'] },
   { title: 'AI và ứng dụng', keys: ['ai', 'settings', 'data'] },

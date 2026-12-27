@@ -3,25 +3,25 @@
 export const APP = { name: 'Tabichō', ja: '旅帳', tagline: 'Sổ tay du lịch Nhật Bản' };
 
 /**
- * Loại địa điểm. `glyph` là một chữ kanji hiển thị trong huy hiệu tròn (giống ký hiệu tuyến tàu),
- * `group` quyết định màu viền: chỉ 3 nhóm màu + trung tính để người mù màu vẫn phân biệt được,
- * còn chữ kanji mới là thứ nhận diện chính.
+ * Loại địa điểm. `icon` là biểu tượng trong huy hiệu tròn và trên ghim bản đồ (tên trong ICONS của dom.js),
+ * `group` quyết định màu: chỉ 3 nhóm màu và trung tính để người mù màu vẫn phân biệt được,
+ * còn biểu tượng mới là thứ nhận diện chính.
  */
 export const CATEGORIES = [
-  { id: 'temple', glyph: '寺', vi: 'Chùa', ja: '寺院', group: 'faith' },
-  { id: 'shrine', glyph: '社', vi: 'Đền', ja: '神社', group: 'faith' },
-  { id: 'castle', glyph: '城', vi: 'Lâu đài, di tích', ja: '城・史跡', group: 'culture' },
-  { id: 'museum', glyph: '館', vi: 'Bảo tàng, triển lãm', ja: '博物館・美術館', group: 'culture' },
-  { id: 'town', glyph: '街', vi: 'Phố, khu tham quan', ja: '街並み', group: 'culture' },
-  { id: 'nature', glyph: '山', vi: 'Thiên nhiên', ja: '自然', group: 'nature' },
-  { id: 'garden', glyph: '園', vi: 'Vườn, công viên', ja: '庭園・公園', group: 'nature' },
-  { id: 'onsen', glyph: '湯', vi: 'Onsen', ja: '温泉', group: 'nature' },
-  { id: 'food', glyph: '食', vi: 'Ăn uống', ja: 'グルメ', group: 'other' },
-  { id: 'shopping', glyph: '買', vi: 'Mua sắm', ja: '買い物', group: 'other' },
-  { id: 'fun', glyph: '遊', vi: 'Giải trí, lễ hội', ja: 'レジャー・祭り', group: 'other' },
-  { id: 'stay', glyph: '宿', vi: 'Chỗ ở', ja: '宿泊', group: 'other' },
-  { id: 'station', glyph: '駅', vi: 'Ga, giao thông', ja: '駅・交通', group: 'other' },
-  { id: 'other', glyph: '他', vi: 'Khác', ja: 'その他', group: 'other' },
+  { id: 'temple', glyph: '寺', icon: 'temple', vi: 'Chùa', ja: '寺院', group: 'faith' },
+  { id: 'shrine', glyph: '社', icon: 'torii', vi: 'Đền', ja: '神社', group: 'faith' },
+  { id: 'castle', glyph: '城', icon: 'castle', vi: 'Lâu đài, di tích', ja: '城・史跡', group: 'culture' },
+  { id: 'museum', glyph: '館', icon: 'museum', vi: 'Bảo tàng, triển lãm', ja: '博物館・美術館', group: 'culture' },
+  { id: 'town', glyph: '街', icon: 'town', vi: 'Phố, khu tham quan', ja: '街並み', group: 'culture' },
+  { id: 'nature', glyph: '山', icon: 'mountain', vi: 'Thiên nhiên', ja: '自然', group: 'nature' },
+  { id: 'garden', glyph: '園', icon: 'tree', vi: 'Vườn, công viên', ja: '庭園・公園', group: 'nature' },
+  { id: 'onsen', glyph: '湯', icon: 'onsen', vi: 'Onsen', ja: '温泉', group: 'nature' },
+  { id: 'food', glyph: '食', icon: 'food', vi: 'Ăn uống', ja: 'グルメ', group: 'other' },
+  { id: 'shopping', glyph: '買', icon: 'bag', vi: 'Mua sắm', ja: '買い物', group: 'other' },
+  { id: 'fun', glyph: '遊', icon: 'star', vi: 'Giải trí, lễ hội', ja: 'レジャー・祭り', group: 'other' },
+  { id: 'stay', glyph: '宿', icon: 'bed', vi: 'Chỗ ở', ja: '宿泊', group: 'other' },
+  { id: 'station', glyph: '駅', icon: 'train', vi: 'Ga, giao thông', ja: '駅・交通', group: 'other' },
+  { id: 'other', glyph: '他', icon: 'pin', vi: 'Khác', ja: 'その他', group: 'other' },
 ];
 
 const CAT_BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));

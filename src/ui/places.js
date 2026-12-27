@@ -2,7 +2,7 @@
 
 import { html, raw, icon, $, joinText, joinHtml } from '../dom.js';
 import { category, CATEGORIES, isFaith } from '../models.js';
-import { prefShortJa, pref, PREFS } from '../data/prefectures.js';
+import { prefName, PREFS } from '../data/prefectures.js';
 import { matches, fmtYen } from '../lib/text.js';
 import { fmtDate, fmtDateLong, yearOf } from '../lib/dates.js';
 import { hasPos, sortByDistance, fmtDistance } from '../lib/geo.js';
@@ -11,7 +11,7 @@ import { gmapsPlaceUrl } from '../lib/planner.js';
 import * as store from '../store.js';
 import { rerender, emptyState, stars, photoImg, viewPhoto, toast, currentPosition, reportError } from './core.js';
 import { placeRow } from './widgets.js';
-import { createMap, placeIcon } from './map.js';
+import { createMap, mapName, placeIcon } from './map.js';
 import { openPlaceForm, openVisitForm, quickVisit } from './place-form.js';
 import { openItemForm, openItem, itemTile } from './items.js';
 import { nearbyPlaces } from './tools.js';
@@ -192,7 +192,7 @@ export function detailView({ id }) {
 
   const info = [
     ['Loại', `${cat.vi} (${cat.ja})`],
-    ['Khu vực', joinText([pref(place.pref) ? `${pref(place.pref).romaji} (${prefShortJa(place.pref)})` : '', place.city], ', ')],
+    ['Khu vực', joinText([prefName(place.pref), place.city], ', ')],
     ['Đánh giá', place.rating ? stars(place.rating) : ''],
     ['Thẻ', place.tags?.length ? html`<span class="tags">${place.tags.map((t) => html`<span class="tag">${t}</span>`)}</span>` : ''],
     ['Tông phái', place.sect],
@@ -213,7 +213,7 @@ export function detailView({ id }) {
       <div class="sign-main">
         ${place.reading ? html`<p class="sign-reading">${place.reading}</p>` : ''}
         <h2 class="sign-name ja">${place.name}</h2>
-        <p class="sign-sub">${joinText([place.alias, prefShortJa(place.pref), cat.vi], ' / ')}</p>
+        <p class="sign-sub">${joinText([place.alias, prefName(place.pref), cat.vi], ' / ')}</p>
       </div>
       <div class="sign-adj">
         ${nb.prev ? html`<a href="#/places/${nb.prev.id}" aria-label="Nơi đến trước đó: ${nb.prev.name}">${icon('back', 14)}<span>${nb.prev.name}</span></a>` : html`<span></span>`}
@@ -303,7 +303,7 @@ export function detailView({ id }) {
       const map = createMap(el, { center: [place.lat, place.lng], zoom: 15 });
       if (!map) return null;
       map.scrollWheelZoom.disable();
-      globalThis.L.marker([place.lat, place.lng], { icon: placeIcon(place, { visited: visits.length > 0 }), title: place.name }).addTo(map);
+      globalThis.L.marker([place.lat, place.lng], { icon: placeIcon(place, { visited: visits.length > 0 }), title: mapName(place) }).addTo(map);
       return () => map.remove();
     },
   };

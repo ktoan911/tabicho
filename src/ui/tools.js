@@ -1,9 +1,10 @@
-// Dịch vụ dùng chung cho các màn hình và trợ lý: tìm Google, vé tháng, giá vé, thời tiết, tìm toạ độ.
+// Dịch vụ dùng chung cho các màn hình và trợ lý: tìm web, vé tháng, giá vé, thời tiết, tìm toạ độ.
 
 import { html } from '../dom.js';
 import { searchConfig, searchReady, searchWeb } from '../lib/search.js';
-import { fareQuestion, farePrompt, fareResult, tripFare, bestExits, passStationsPrompt, passStationsResult } from '../lib/fares.js';
+import { fareQuestion, fareQueries, farePrompt, fareResult, tripFare, bestExits, passStationsPrompt, passStationsResult } from '../lib/fares.js';
 import { stationKey } from '../lib/rail.js';
+import { findRoutes, passOptions } from '../lib/navitime.js';
 import { fetchForecast, fetchClimate, forecastLine, climateLine, FORECAST_DAYS } from '../lib/weather.js';
 import { searchPlaces } from '../lib/geocode.js';
 import { hasPos, sortByDistance } from '../lib/geo.js';
@@ -16,23 +17,23 @@ import * as store from '../store.js';
 import { currentPosition } from './core.js';
 import { aiOn, askJson } from './ai-ui.js';
 
-// ---------- Tìm Google ----------
+// ---------- Tìm web ----------
 
 const searchCfg = () => searchConfig(store.getMeta('ai', {}));
 export const searchOn = () => searchReady(searchCfg());
-export const googleSearch = (question, opts) => searchWeb(searchCfg(), question, opts);
+export const webSearch = (question, opts) => searchWeb(searchCfg(), question, opts);
 
 /** Nguồn của một lần tìm. Khối gợi ý tìm kiếm do Google soạn, đặt trong khung cách ly. */
 export function sourcesBlock(found) {
   if (!found) return '';
   return html`<div class="sources stack">
-    ${found.sources.length ? html`<details class="group"><summary>Nguồn tìm được trên Google (${found.sources.length})</summary>
+    ${found.sources.length ? html`<details class="group"><summary>Nguồn tìm được trên web (${found.sources.length})</summary>
       <ul class="bullets">${found.sources.map((s) => html`<li><a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a></li>`)}</ul></details>` : ''}
     ${found.suggestions ? html`<iframe class="g-suggest" title="Gợi ý tìm kiếm của Google" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${found.suggestions}"></iframe>` : ''}
   </div>`;
 }
 
-export const NO_SEARCH = html`<p class="notice">Chưa có key Gemini nên app chưa tìm Google được. <a href="#/settings"><strong>Nhập trong Cài đặt</strong></a></p>`;
+export const NO_SEARCH = html`<p class="notice">Chưa có key tìm web nên app chưa tra được thông tin mới. <a href="#/settings"><strong>Nhập trong Cài đặt</strong></a></p>`;
 
 // ---------- Tìm toạ độ ----------
 
@@ -116,20 +117,60 @@ export async function locatePass(onStep = () => {}) {
 
 // ---------- Giá vé ----------
 
+export const navitimeKey = () => String(store.getMeta('ai', {})?.navitimeKey || '').trim();
+
+/** Các tuyến có thể là vé tháng của người dùng, theo NAVITIME. */
+export async function findPassOptions({ from, to }) {
+  const [a, b] = await Promise.all([resolvePoint(from), resolvePoint(to)]);
+  if (!a || !b) throw new Error('Không tìm thấy vị trí của ga đầu hoặc ga cuối. Thử gõ tên bằng tiếng Nhật.');
+  return passOptions(navitimeKey(), { from: a, to: b, date: today() });
+}
+
+async function navitimeFare({ from, to, date, time }, a, b, pass, stops, signal) {
+  const ask = { date: date || today(), time };
+  const key = navitimeKey();
+  const links = pass?.links || [];
+  const main = await findRoutes(key, { ...ask, from: a, to: b, pass: links }, { signal });
+  if (!pass || main.passApplied) return { ...main, note: '' };
+  // NAVITIME chưa trừ vé tháng cho lần tra này: tự ghép "đi vé tháng tới ga X" với giá từ ga X tới nơi.
+  const onPass = pass.stations.some((n) => stationKey(n) === stationKey(from));
+  const exits = onPass ? bestExits(stops, b, 2).filter((x) => stationKey(x.station.name) !== stationKey(from)) : [];
+  const more = await Promise.all(exits.map(async (x) => {
+    const covered = { line: 'Vé tháng', from, to: x.station.name, fare: 0, minutes: null, covered: true };
+    if (stationKey(x.station.name) === stationKey(to)) return [{ title: '', legs: [covered], total: main.routes[0]?.total ?? null, pay: 0, minutes: null, note: '', covered: true }];
+    const r = await findRoutes(key, { ...ask, from: x.station, to: b }, { signal }).catch(() => null);
+    return (r?.routes || []).slice(0, 2).map((y) => ({ ...y, legs: [covered, ...y.legs], total: main.routes[0]?.total ?? null, minutes: null, covered: true, note: 'Số phút chưa tính đoạn vé tháng, vì ghép từ hai lần tra.' }));
+  }));
+  const routes = [...more.flat(), ...main.routes].sort((x, y) => (x.pay ?? 1e9) - (y.pay ?? 1e9)).slice(0, 5);
+  const note = links.length ? 'NAVITIME không trả phần vé tháng cho lần tra này, nên app ghép giá từ ga trên vé tới nơi đến.' : 'Bấm “Chọn đúng tuyến trên vé” ở phần vé tháng để NAVITIME tự trừ vé tháng chính xác.';
+  return { routes, note };
+}
+
 /**
- * Tra giá vé: có key Gemini thì tìm Google rồi AI xếp lại; không thì ước tính theo quãng đường.
- * @returns {Promise<{found: object|null, routes: object[], advice: string, estimate: object|null, exits: object[]}>}
+ * Tra giá vé. Có key NAVITIME thì lấy giá của NAVITIME; không thì tìm web rồi nhờ AI đọc giá; không nữa thì ước tính theo quãng đường.
+ * @returns {Promise<{source: 'navitime'|'web'|'estimate', found: object|null, routes: object[], advice: string, estimate: object|null, exits: object[]}>}
  */
 export async function lookupFare({ from, to, date = '', time = '' }, { signal } = {}) {
   const pass = getPass();
   const stops = passStops();
+  const exact = !!navitimeKey();
   const live = searchOn() && aiOn();
-  const [a, b] = live && !stops.length ? [null, null] : await Promise.all([live ? null : resolvePoint(from), resolvePoint(to)]);
-  const out = { found: null, routes: [], advice: '', estimate: a && b ? tripFare(a, b, stops) : null, exits: b ? bestExits(stops, b).filter((x) => x.km <= 60) : [] };
+  const [a, b] = !exact && live && !stops.length ? [null, null] : await Promise.all([live && !exact ? null : resolvePoint(from), resolvePoint(to)]);
+  const out = { source: 'estimate', found: null, routes: [], advice: '', estimate: a && b ? tripFare(a, b, stops) : null, exits: b ? bestExits(stops, b).filter((x) => x.km <= 60) : [] };
+  if (exact && a && b) {
+    try {
+      const r = await navitimeFare({ from, to, date, time }, a, b, pass, stops, signal);
+      if (r.routes.length) return { ...out, source: 'navitime', routes: r.routes, advice: r.note };
+    } catch (err) {
+      if (err.code === 'aborted') throw err;
+      out.warning = err.message;
+    }
+  }
   if (live) {
-    out.found = await googleSearch(fareQuestion({ from, to, date, time, pass }), { signal });
+    out.source = 'web';
+    out.found = await webSearch({ question: fareQuestion({ from, to, date, time, pass }), queries: fareQueries({ from, to, pass }) }, { signal });
     Object.assign(out, fareResult(await askJson({ ...farePrompt({ from, to, pass, research: out.found.text }), signal }), pass));
-  } else if (!out.estimate) throw new Error('Không tìm thấy vị trí của ga đi hoặc ga đến. Thử gõ tên bằng tiếng Nhật.');
+  } else if (!out.estimate) throw new Error(out.warning || 'Không tìm thấy vị trí của ga đi hoặc ga đến. Thử gõ tên bằng tiếng Nhật.');
   return out;
 }
 
@@ -190,15 +231,15 @@ const placeBy = (v, ctx) => {
 
 const TOOLS = {
   async search({ q }, ctx) {
-    if (!searchOn()) return { loi: 'Người dùng chưa nhập key Gemini trong Cài đặt nên chưa tìm Google được.' };
-    const r = await googleSearch(String(q || '').slice(0, 1500), { signal: ctx.signal });
+    if (!searchOn()) return { loi: 'Người dùng chưa nhập key tìm web (Tavily hoặc Gemini) trong Cài đặt nên chưa tìm web được.' };
+    const r = await webSearch(String(q || '').slice(0, 1500), { signal: ctx.signal });
     ctx.found.push(r);
     return { ket_qua: r.text.slice(0, 9000), nguon: r.sources.map((s) => s.title) };
   },
   async fare(t, ctx) {
     const r = await lookupFare({ from: String(t.from || ''), to: String(t.to || ''), date: isYmd(t.date) ? t.date : '', time: t.time || '' }, { signal: ctx.signal });
     if (r.found) ctx.found.push(r.found);
-    return { cach_di: r.routes, loi_khuyen: r.advice, uoc_tinh_yen: r.estimate ? { phai_tra: r.estimate.yen, khong_ve_thang: r.estimate.direct } : undefined, ga_nen_xuong_tren_ve_thang: r.exits.map((x) => ({ ga: x.station.name, cach_dich_km: Math.round(x.km * 10) / 10 })), ghi_chu: r.found ? 'giá tìm trên Google, cần kiểm tra lại' : 'chỉ là ước tính theo quãng đường' };
+    return { nguon_gia: { navitime: 'NAVITIME, giá thật', web: 'AI đọc từ kết quả tìm web, có thể sai', estimate: 'ước tính theo quãng đường' }[r.source], cach_di: r.routes, loi_khuyen: r.advice, uoc_tinh_yen: r.estimate ? { phai_tra: r.estimate.yen, khong_ve_thang: r.estimate.direct } : undefined, ga_nen_xuong_tren_ve_thang: r.exits.map((x) => ({ ga: x.station.name, cach_dich_km: Math.round(x.km * 10) / 10 })), ghi_chu: r.found ? 'giá tìm trên Google, cần kiểm tra lại' : 'chỉ là ước tính theo quãng đường' };
   },
   async weather(t, ctx) {
     const place = placeBy(t.place, ctx);
@@ -227,7 +268,7 @@ const TOOLS = {
   },
 };
 
-export const TOOL_STATUS = { search: 'Đang tìm Google…', fare: 'Đang tra giá vé…', weather: 'Đang xem thời tiết…', nearby: 'Đang tìm nơi ở gần…', summary: 'Đang tổng kết…' };
+export const TOOL_STATUS = { search: 'Đang tìm trên web…', fare: 'Đang tra giá vé…', weather: 'Đang xem thời tiết…', nearby: 'Đang tìm nơi ở gần…', summary: 'Đang tổng kết…' };
 
 /** Chạy một công cụ trợ lý yêu cầu. Lỗi được trả về dạng chữ để trợ lý tự giải thích. */
 export async function runTool(spec, ctx) {

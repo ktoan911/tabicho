@@ -10,7 +10,7 @@ import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, chooseDialog, busy, rerender, scrollAfterRender } from './core.js';
 import { catBadge } from './widgets.js';
 import { aiOn } from './ai-ui.js';
-import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, NO_SEARCH } from './tools.js';
+import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, NO_SEARCH, navitimeKey, findPassOptions } from './tools.js';
 
 // Lần tra gần nhất chỉ giữ trong phiên làm việc.
 const ui = { q: null, result: null };
@@ -52,13 +52,33 @@ function openPassForm() {
         const to = f.to.replace(/駅$/, '');
         const stations = splitNames(f.stations);
         for (const n of [from, to]) if (!stations.some((x) => stationKey(x) === stationKey(n))) stations[n === from ? 'unshift' : 'push'](n);
-        await store.setMeta('teiki', { from, to, via: f.via, expires: isYmd(f.expires) ? f.expires : '', stations });
+        // Đổi ga hoặc tuyến thì tuyến đã chọn trên NAVITIME không còn đúng nữa.
+        const same = p.from === from && p.to === to && (p.via || '') === f.via;
+        await store.setMeta('teiki', { from, to, via: f.via, expires: isYmd(f.expires) ? f.expires : '', stations, ...(same && p.links ? { links: p.links } : {}) });
         form.dataset.dirty = '';
         closeSheet(true);
         return undefined;
       },
     },
   });
+}
+
+/** Chọn đúng tuyến ghi trên vé, để NAVITIME trừ được vé tháng khi tính tiền. */
+async function choosePassRoute() {
+  const pass = getPass();
+  const options = await findPassOptions(pass);
+  if (!options.length) return toast('NAVITIME không tìm thấy tuyến nào giữa hai ga này.');
+  const pick = await chooseDialog('Vé tháng của bạn đi tuyến nào?', options.slice(0, 8).map((o, i) => ({
+    id: String(i), label: o.lines.join(', '), hint: joinText([o.changes.length ? `đổi tàu ở ${o.changes.join(', ')}` : 'đi thẳng', o.minutes ? `${o.minutes} phút` : '', `${o.stations.length} ga`]),
+  })));
+  const o = options[Number(pick)];
+  if (pick == null || !o) return undefined;
+  const have = new Map(store.all('stations').map((s) => [stationKey(s.name), s]));
+  const placed = o.stations.filter((s) => s.lat != null && s.lng != null && have.get(stationKey(s.name))?.lat == null);
+  if (placed.length) await store.saveMany(placed.map((s) => ['stations', { ...(have.get(stationKey(s.name)) || { name: s.name.replace(/駅$/, '') }), lat: s.lat, lng: s.lng, teiki: true }]));
+  const names = o.stations.map((s) => s.name.replace(/駅$/, ''));
+  await store.setMeta('teiki', { ...store.getMeta('teiki'), via: o.lines.join(', '), links: o.links, stations: names.length > 2 ? names : pass.stations });
+  return toast('Đã ghi tuyến vé tháng. Từ giờ giá NAVITIME sẽ trừ đoạn này.', { ms: 5000 });
 }
 
 function passSection(pass) {
@@ -75,6 +95,8 @@ function passSection(pass) {
     <div class="section-head"><h2>Vé tháng ${pass.from} – ${pass.to}</h2><button type="button" class="linklike" data-act="pass">Sửa</button></div>
     <p class="small">${joinText([pass.via ? `qua ${pass.via}` : '', `${pass.stations.length} ga`, left != null ? (left >= 0 ? `hết hạn ${fmtDate(pass.expires)}, còn ${left} ngày` : `đã hết hạn ${fmtDate(pass.expires)}`) : ''])}</p>
     <p class="small muted ja">${pass.stations.join('、')}</p>
+    ${navitimeKey() ? (pass.links?.length ? html`<p class="small">NAVITIME đã biết tuyến này và sẽ trừ vé tháng khi tính tiền. <button type="button" class="linklike" data-act="pass-route">Chọn lại tuyến</button></p>`
+    : html`<p class="small">Còn một bước để giá trừ đúng vé tháng.</p><button type="button" class="btn btn-primary" data-act="pass-route">${icon('check', 18)}<span>Chọn đúng tuyến trên vé</span></button>`) : ''}
     ${missing.length ? html`<p class="small">${missing.length} ga chưa có vị trí nên chưa tính được đường rẻ nhất.</p>
       <button type="button" class="btn btn-sm" data-act="locate">${icon('pin', 18)}<span>Tìm vị trí các ga</span></button>` : ''}
     <button type="button" class="linklike small" data-act="pass-del">Bỏ vé tháng</button>
@@ -96,20 +118,22 @@ function resultSection() {
   if (!r) return '';
   return html`<section class="stack result" data-fares aria-live="polite">
     <div class="section-head"><h2>${q.from} → ${q.to}</h2></div>
+    ${r.warning ? html`<p class="notice">${r.warning}</p>` : ''}
     ${r.advice ? html`<p class="notice">${r.advice}</p>` : ''}
     ${r.routes.length ? html`<ul class="stack plain">${r.routes.map(routeCard)}</ul>` : ''}
     ${!r.routes.length && r.estimate ? html`<div class="plate pad stack">
       <p>Ước tính phải trả khoảng <strong>${fmtYen(r.estimate.yen) || '¥0'}</strong>${r.estimate.yen < r.estimate.direct ? `, thay vì ${fmtYen(r.estimate.direct)} nếu không dùng vé tháng` : ''}.</p>
       ${r.estimate.via ? html`<p>Vào tuyến ở ga ${r.estimate.via.enter.name}, đi bằng vé tháng tới ga ${r.estimate.via.exit.name} rồi mới trả tiền đi tiếp.</p>` : ''}
       <p class="small">Đây là ước tính theo quãng đường, chưa phải giá thật.</p></div>` : ''}
-    ${!r.routes.length && !r.estimate ? html`<p class="lede">Google không cho ra giá rõ ràng. Mở Yahoo!乗換案内 bên dưới để xem giá chính xác.</p>` : ''}
+    ${!r.routes.length && !r.estimate ? html`<p class="lede">Kết quả tìm web không cho ra giá rõ ràng. Mở Yahoo!乗換案内 bên dưới để xem giá chính xác.</p>` : ''}
     ${r.exits.length ? html`<p class="small">Ga trên vé tháng gần nơi đến nhất: ${joinText(r.exits.map((x) => `${x.station.name} (cách ${fmtDistance(x.km)})`))}.</p>` : ''}
     <div class="btn-row">
       <a class="btn grow" href="${yahooTransitUrl(q.from, q.to, { date: q.date, time: q.time, cheapest: true })}" target="_blank" rel="noopener noreferrer">${icon('link', 18)}<span>Xem giá trên Yahoo!乗換案内</span></a>
       <a class="btn grow" href="${gmapsTransitUrl(q.from, q.to)}" target="_blank" rel="noopener noreferrer">${icon('nav', 18)}<span>Google Maps</span></a>
     </div>
     ${sourcesBlock(r.found)}
-    ${r.found ? html`<p class="hint">Giá do AI đọc từ kết quả Google, có thể cũ hoặc sai. Hãy đối chiếu trên Yahoo!乗換案内 trước khi đi.</p>` : ''}
+    ${r.source === 'navitime' ? html`<p class="hint">Giá thẻ IC và giờ tàu do NAVITIME tính${r.routes.some((x) => x.covered) ? ', đã trừ vé tháng' : ''}.</p>` : ''}
+    ${r.found ? html`<p class="hint">Giá do AI đọc từ kết quả tìm web, có thể cũ hoặc sai. Hãy đối chiếu trên Yahoo!乗換案内 trước khi đi.</p>` : ''}
   </section>`;
 }
 
@@ -143,7 +167,8 @@ export function view() {
       ${passSection(pass)}
       <section class="stack">
         <div class="section-head"><h2>Tra giá vé</h2></div>
-        ${searchOn() ? '' : html`${NO_SEARCH}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
+        ${navitimeKey() ? '' : html`<p class="notice">Muốn có giá đúng và trừ đúng vé tháng, hãy nhập key NAVITIME. <a href="#/settings"><strong>Nhập trong Cài đặt</strong></a></p>`}
+        ${searchOn() || navitimeKey() ? '' : html`${NO_SEARCH}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
         <form class="form" data-submit="fare" novalidate>
           <datalist id="rail-names">${names.map((n) => html`<option value="${n}"></option>`)}</datalist>
           <div class="field"><label class="label" for="fr-from">Từ</label><input id="fr-from" type="text" name="from" value="${q.from}" list="rail-names" lang="ja" placeholder="横浜" autocomplete="off"></div>
@@ -168,6 +193,7 @@ export function view() {
       'pass-del': async () => {
         if (await confirmDialog('Bỏ khai báo vé tháng?', { ok: 'Bỏ', danger: true })) await store.setMeta('teiki', null);
       },
+      'pass-route': (el) => busy(el, choosePassRoute),
       locate: async (el) => {
         const label = el.querySelector('span');
         el.disabled = true;

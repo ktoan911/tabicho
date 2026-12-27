@@ -2,7 +2,7 @@
 
 import { html, raw, icon, $, joinText } from '../dom.js';
 import { category, CATEGORIES } from '../models.js';
-import { prefShortJa, PREFS } from '../data/prefectures.js';
+import { prefName, PREFS } from '../data/prefectures.js';
 import { matches } from '../lib/text.js';
 import { fmtDate } from '../lib/dates.js';
 import { hasPos, validLatLng, inJapan } from '../lib/geo.js';
@@ -12,27 +12,27 @@ import * as store from '../store.js';
 import { openSheet, closeSheet, photoImg, hydratePhotos, reportError, stars, busy, currentPosition } from './core.js';
 import { createMap, placeIcon } from './map.js';
 
-/** Huy hiệu tròn có chữ kanji của loại địa điểm; viền đứt = còn trong danh sách muốn đi. */
+/** Huy hiệu tròn có biểu tượng của loại địa điểm; viền đứt = còn trong danh sách muốn đi. */
 export function catBadge(catId, { visited = true, size = '' } = {}) {
   const c = category(catId);
-  return html`<span class="badge ${size} g-${c.group}${visited ? '' : ' wish'}" title="${c.vi}" aria-hidden="true">${c.glyph}</span>`;
+  return html`<span class="badge ${size} g-${c.group}${visited ? '' : ' wish'}" title="${c.vi}" aria-hidden="true">${icon(c.icon, size === 'sm' ? 15 : 19)}</span>`;
 }
 
 export const prefOptions = (emptyLabel = 'Chưa chọn') => [['', emptyLabel], ...PREFS.map((p) => [p.code, `${p.romaji} (${p.ja})`])];
 export const categoryOptions = () => CATEGORIES.map((c) => [c.id, `${c.vi} (${c.ja})`]);
 
 /** Một dòng địa điểm trong danh sách. `idx` là chỉ mục từ stats.buildIndex. */
-export function placeRow(place, idx, { extra = '', href = `#/places/${place.id}` } = {}) {
+export function placeRow(place, idx, { extra = '', href = `#/places/${place.id}`, title = '' } = {}) {
   const count = idx.visitCount(place.id);
   const last = idx.lastVisit(place.id);
   const meta = joinText([
-    place.pref ? prefShortJa(place.pref) : '',
+    place.pref ? prefName(place.pref) : '',
     count ? `ghé ${fmtDate(last)}${count > 1 ? ` (${count} lần)` : ''}` : 'chưa đến',
   ], ' / ');
   return html`<li><a class="row" href="${href}">
     ${catBadge(place.category, { visited: count > 0 })}
     <span class="row-main">
-      <span class="row-title">${place.name}${place.reading ? html`<span class="reading">${place.reading}</span>` : ''}</span>
+      <span class="row-title">${title || place.name}${!title && place.reading ? html`<span class="reading">${place.reading}</span>` : ''}</span>
       <span class="row-meta">${meta}${extra ? html` / ${extra}` : ''}</span>
     </span>
     <span class="row-end">${stars(place.rating)}${place.wish ? html`<span class="tag hot">muốn đi</span>` : ''}</span>
@@ -137,7 +137,7 @@ export function pickPlace({ title = 'Chọn địa điểm', allowFreeText = tru
       ${hits.map((p) => html`<li><button type="button" class="row" data-act="choose" data-id="${p.id}">
         ${catBadge(p.category, { visited: lastByPlace.has(p.id), size: 'sm' })}
         <span class="row-main"><span class="row-title">${p.name}${p.reading ? html`<span class="reading">${p.reading}</span>` : ''}</span>
-        <span class="row-meta">${joinText([p.pref ? prefShortJa(p.pref) : '', lastByPlace.has(p.id) ? `ghé ${fmtDate(lastByPlace.get(p.id))}` : 'chưa đến'], ' / ')}</span></span>
+        <span class="row-meta">${joinText([p.pref ? prefName(p.pref) : '', lastByPlace.has(p.id) ? `ghé ${fmtDate(lastByPlace.get(p.id))}` : 'chưa đến'], ' / ')}</span></span>
       </button></li>`)}
       ${name && allowCreate ? html`<li><button type="button" class="row" data-act="create">${icon('plus')}<span class="row-main"><span class="row-title">Tạo địa điểm mới “${name}”</span><span class="row-meta">Thêm vào sổ rồi chọn luôn</span></span></button></li>` : ''}
       ${name && allowFreeText ? html`<li><button type="button" class="row" data-act="free">${icon('edit')}<span class="row-main"><span class="row-title">Chỉ ghi tên “${name}”</span><span class="row-meta">Không tạo địa điểm trong sổ</span></span></button></li>` : ''}

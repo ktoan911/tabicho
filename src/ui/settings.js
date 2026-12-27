@@ -1,4 +1,4 @@
-// Cài đặt: AI (DeepInfra), tìm Google (Gemini), nhà, giao diện, dữ liệu, hướng dẫn.
+// Cài đặt: AI (DeepInfra), tìm web (Tavily, Gemini), giá vé (NAVITIME), nhà, giao diện, dữ liệu, hướng dẫn.
 
 import { html, icon, $ } from '../dom.js';
 import { APP, AI_DEFAULTS } from '../models.js';
@@ -8,7 +8,13 @@ import * as store from '../store.js';
 import { field, readForm, formError, toast, busy } from './core.js';
 import { pickLocation, posText } from './widgets.js';
 import { searchConfig, searchReady, searchWeb, SEARCH_MODELS } from '../lib/search.js';
+import { findRoutes, passOptions } from '../lib/navitime.js';
+import { today, addDays } from '../lib/dates.js';
+import { syncOn } from '../sync.js';
 import { AI_PRIVACY } from './ai-ui.js';
+
+/** Chuyến mẫu trong tài liệu của NAVITIME. */
+const TEST_TRIP = { from: { nodeId: '00008355' }, exit: { nodeId: '00007820' }, to: { nodeId: '00003544' } };
 
 const THEMES = [['auto', 'Theo thiết bị'], ['light', 'Sáng'], ['dark', 'Tối']];
 
@@ -18,7 +24,7 @@ export function view() {
   const saved = store.getMeta('ai', {}) || {};
   const cfg = aiConfig(saved);
   const ready = aiReady(cfg);
-  const google = searchReady(searchConfig(saved));
+  const web = searchReady(searchConfig(saved));
 
   return {
     title: 'Cài đặt',
@@ -52,17 +58,37 @@ export function view() {
       </section>
 
       <section class="stack">
-        <div class="section-head"><h2>Tìm Google (Gemini)</h2><span class="tag${google ? ' hot' : ''}">${google ? 'đã bật' : 'chưa bật'}</span></div>
-        <p class="lede small">Cần thêm một key của Google AI Studio để app tìm Google thật khi lên tour, tra giá vé tàu và gợi ý nơi gần đó. Không có key này app vẫn chạy, nhưng AI chỉ dựa vào kiến thức chung.
-          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Lấy key ở Google AI Studio</a></p>
+        <div class="section-head"><h2>Tìm web</h2><span class="tag${web ? ' hot' : ''}">${web ? 'đã bật' : 'chưa bật'}</span></div>
+        <p class="lede small">Để app tra được thông tin mới khi lên tour và gợi ý nơi gần đó. Dùng Tavily là đủ: có 1.000 lượt miễn phí mỗi tháng, không cần thẻ.
+          <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Lấy key ở Tavily</a></p>
         <form class="form" data-submit="search-save" novalidate>
-          ${field({ name: 'searchKey', label: 'API key Gemini', type: 'password', value: saved.searchKey || '', full: true, placeholder: 'Dán key vào đây' })}
-          ${field({ name: 'searchModel', label: 'Model tìm kiếm', value: saved.searchModel || '', full: true, placeholder: SEARCH_MODELS.join(' hoặc '), hint: 'Để trống thì app tự thử lần lượt.' })}
+          ${field({ name: 'tavilyKey', label: 'API key Tavily', type: 'password', value: saved.tavilyKey || '', full: true, placeholder: 'tvly-…', autocomplete: 'off' })}
+          <details class="group"${saved.searchKey ? html` open` : ''}>
+            <summary>Dùng Google (Gemini)</summary>
+            <div class="form">
+              ${field({ name: 'searchKey', label: 'API key Gemini', type: 'password', value: saved.searchKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off', hint: 'Lấy ở Google AI Studio. Google có thể yêu cầu bật thanh toán. Có cả hai key thì app dùng Google trước, không được thì chuyển sang Tavily.' })}
+              ${field({ name: 'searchModel', label: 'Model tìm kiếm', value: saved.searchModel || '', full: true, placeholder: SEARCH_MODELS.join(' hoặc '), hint: 'Để trống thì app tự thử lần lượt.' })}
+            </div>
+          </details>
           <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu key Gemini</button>
-            <button type="button" class="btn" data-act="search-test">Thử tìm Google</button>
+            <button type="submit" class="btn btn-primary">Lưu key tìm web</button>
+            <button type="button" class="btn" data-act="search-test">Thử tìm web</button>
           </div>
-          <p class="hint">Key chỉ lưu trên máy này và chỉ gửi tới Google. Google có thể yêu cầu bật thanh toán để dùng tính năng tìm kiếm. Câu hỏi gửi đi gồm nơi đi, nơi đến, ngày và sở thích bạn nhập.</p>
+          <p class="hint">Key chỉ lưu trên máy này và chỉ gửi tới Tavily hoặc Google. Nếu trình duyệt không cho gọi thẳng Tavily, yêu cầu đi qua máy chủ của chính app này, không lưu lại gì. Câu hỏi gửi đi gồm nơi đi, nơi đến, ngày và sở thích bạn nhập.</p>
+        </form>
+      </section>
+
+      <section class="stack">
+        <div class="section-head"><h2>Giá vé tàu (NAVITIME)</h2><span class="tag${saved.navitimeKey ? ' hot' : ''}">${saved.navitimeKey ? 'đã bật' : 'chưa bật'}</span></div>
+        <p class="lede small">NAVITIME tính giá vé thật và trừ được vé tháng, chính xác hơn để AI đọc giá trên web. Đăng ký gói miễn phí của NAVITIME Route(totalnavi) trên RapidAPI rồi dán key vào đây.
+          <a href="https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi" target="_blank" rel="noopener noreferrer">Mở trang đăng ký</a></p>
+        <form class="form" data-submit="fare-save" novalidate>
+          ${field({ name: 'navitimeKey', label: 'Key RapidAPI', type: 'password', value: saved.navitimeKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off' })}
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Lưu key NAVITIME</button>
+            <button type="button" class="btn" data-act="fare-test">Thử tính vé tháng</button>
+          </div>
+          <p class="hint">Key chỉ lưu trên máy này. Mỗi lần tra giá dùng một đến ba lượt. Nút thử dùng hai lượt, đi từ Kita-senju tới Shibuya với vé tháng tới Omotesando.</p>
         </form>
       </section>
 
@@ -73,7 +99,7 @@ export function view() {
 
       <section class="stack">
         <div class="section-head"><h2>Nhà hoặc điểm xuất phát quen thuộc</h2></div>
-        <p class="lede small">Dùng làm tâm cho “Đi tiếp gần đó” và điểm xuất phát của thứ tự đi. Vị trí này chỉ lưu trên máy.</p>
+        <p class="lede small">Dùng làm tâm cho “Đi tiếp gần đó” và điểm xuất phát của thứ tự đi. </p>
         <div class="loc-line">
           <button type="button" class="btn btn-sm" data-act="home">${icon('pin', 18)}<span>${hasPos(home) ? 'Đổi vị trí' : 'Đặt vị trí'}</span></button>
           <output>${hasPos(home) ? `${home.label || 'Nhà'}: ${posText(home)}` : 'Chưa đặt'}</output>
@@ -84,7 +110,7 @@ export function view() {
       <section class="stack">
         <div class="section-head"><h2>Dữ liệu và trợ giúp</h2></div>
         <ul class="list">
-          <li><a class="row" href="#/data"><span class="badge off">${icon('download', 18)}</span><span class="row-main"><span class="row-title">Dữ liệu</span><span class="row-meta">Sao lưu, khôi phục, xuất CSV, xoá</span></span>${icon('next', 18)}</a></li>
+          <li><a class="row" href="#/data"><span class="badge off">${icon('download', 18)}</span><span class="row-main"><span class="row-title">Dữ liệu</span><span class="row-meta">${syncOn() ? 'Đang lưu trên Turso, ' : 'Lưu trên Turso, '}sao lưu, khôi phục, xuất CSV, xoá</span></span>${icon('next', 18)}</a></li>
           <li><a class="row" href="#/guide"><span class="badge off">${icon('help', 18)}</span><span class="row-main"><span class="row-title">Hướng dẫn</span><span class="row-meta">Cách dùng từng mục</span></span>${icon('next', 18)}</a></li>
         </ul>
       </section>
@@ -92,9 +118,9 @@ export function view() {
       <section class="stack">
         <div class="section-head"><h2>Về ${APP.name}</h2></div>
         <div class="plate pad stack small">
-          <p>${APP.name} (${APP.ja}) là sổ tay du lịch Nhật Bản chạy hoàn toàn trên máy của bạn, dùng được khi không có mạng.</p>
-          <p>Bản đồ: Leaflet (BSD-2-Clause), nền bản đồ © OpenStreetMap contributors và 国土地理院. Tra cứu địa danh: Nominatim (OpenStreetMap).
-            Thời tiết: Open-Meteo. Phông chữ: Be Vietnam Pro (SIL OFL 1.1).</p>
+          <p>${APP.name} (${APP.ja}) là sổ tay du lịch Nhật Bản của riêng bạn, dùng được khi không có mạng.</p>
+          <p>Bản đồ: Leaflet (BSD-2-Clause), MapLibre GL (BSD-3-Clause), nền bản đồ OpenFreeMap © OpenMapTiles © OpenStreetMap contributors, dự phòng GSI Japan. Tra cứu địa danh: Nominatim (OpenStreetMap).
+            Thời tiết: Open-Meteo. Tính đường và giá vé: NAVITIME. Phông chữ: Be Vietnam Pro (SIL OFL 1.1).</p>
           <p>Giờ mở cửa, phí và lịch phát goshuin có thể thay đổi: hãy xem trang chính thức của từng nơi trước khi đi.</p>
         </div>
       </section>
@@ -119,19 +145,41 @@ export function view() {
       },
       'search-save': async (form) => {
         const f = readForm(form);
-        await store.setMeta('ai', { ...store.getMeta('ai', {}), searchKey: f.searchKey, searchModel: f.searchModel });
-        toast(f.searchKey ? 'Đã lưu key Gemini. App tìm Google được rồi.' : 'Đã lưu. Tìm Google đang tắt vì chưa có key.');
+        await store.setMeta('ai', { ...store.getMeta('ai', {}), tavilyKey: f.tavilyKey, searchKey: f.searchKey, searchModel: f.searchModel });
+        toast(f.tavilyKey || f.searchKey ? 'Đã lưu key tìm web.' : 'Đã lưu. Tìm web đang tắt vì chưa có key.');
       },
       'search-test': async (el) => {
         const form = el.closest('form');
         const cfg2 = searchConfig(readForm(form));
         if (!searchReady(cfg2)) {
-          formError(form, 'Nhập key Gemini trước khi thử.');
+          formError(form, 'Nhập key Tavily hoặc Gemini trước khi thử.');
           return;
         }
         await busy(el, async () => {
-          const r = await searchWeb(cfg2, 'Tìm Google: hôm nay ở Tokyo thời tiết thế nào? Trả lời một câu tiếng Việt.');
-          toast(r.sources.length ? `Tìm Google được, có ${r.sources.length} nguồn. Nhớ bấm Lưu.` : 'Key dùng được nhưng lần thử này Google không trả nguồn. Nhớ bấm Lưu.', { ms: 6000 });
+          const r = await searchWeb(cfg2, { question: 'Search the web: what seasonal events are on in Kyoto now? One sentence.', queries: ['京都 今 見頃 イベント'] });
+          toast(r.sources.length ? `Tìm web được, có ${r.sources.length} nguồn. Nhớ bấm Lưu.` : 'Key dùng được nhưng lần thử này không có nguồn. Nhớ bấm Lưu.', { ms: 6000 });
+        });
+      },
+      'fare-save': async (form) => {
+        const { navitimeKey } = readForm(form);
+        await store.setMeta('ai', { ...store.getMeta('ai', {}), navitimeKey });
+        toast(navitimeKey ? 'Đã lưu key NAVITIME.' : 'Đã lưu. Tra giá NAVITIME đang tắt vì chưa có key.');
+      },
+      'fare-test': async (el) => {
+        const form = el.closest('form');
+        const { navitimeKey } = readForm(form);
+        if (!navitimeKey) {
+          formError(form, 'Nhập key RapidAPI trước khi thử.');
+          return;
+        }
+        await busy(el, async () => {
+          const date = addDays(today(), 1);
+          const [option] = await passOptions(navitimeKey, { from: TEST_TRIP.from, to: TEST_TRIP.exit, date });
+          const r = await findRoutes(navitimeKey, { from: TEST_TRIP.from, to: TEST_TRIP.to, date, time: '10:00', pass: option?.links || [] });
+          const best = r.routes[0];
+          if (!best) throw new Error('Key dùng được nhưng NAVITIME không trả về đường đi nào.');
+          toast(r.passApplied ? `NAVITIME tính được vé tháng: còn trả ¥${best.pay} thay vì ¥${best.total}. Nhớ bấm Lưu.`
+            : `NAVITIME trả giá thật (¥${best.total}) nhưng gói này không trừ vé tháng. App sẽ tự ghép giá từ ga trên vé. Nhớ bấm Lưu.`, { ms: 9000 });
         });
       },
       'ai-test': async (el) => {

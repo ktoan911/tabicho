@@ -7,7 +7,7 @@ import { fmtYen, fileSlug } from '../lib/text.js';
 import { groupByDay, tripRange, tripLength, tripText, tripHtml } from '../lib/share.js';
 import { tripSummary } from '../lib/timeline.js';
 import { budgetState } from '../lib/money.js';
-import { prefShortJa } from '../data/prefectures.js';
+import { prefName } from '../data/prefectures.js';
 import { planTab, costTab, wishSkipped } from './trip-plan.js';
 import { diaryPrompt, receiptPrompt, receiptResult } from '../lib/ai-prompts.js';
 import { importImage, toDataUrl } from '../lib/image.js';
@@ -255,7 +255,7 @@ function memoTab(trip, d) {
         <div class="stat"><div class="v num">${String(sum.km).replace('.', ',')}<small> km</small></div><div class="l">giữa các điểm (đường chim bay)</div></div>
         <div class="stat"><div class="v num">${sum.spent ? fmtYen(sum.spent) : '¥0'}</div><div class="l">${sum.budget ? `trên ngân sách ${fmtYen(sum.budget)}` : 'tổng chi'}</div></div>
       </div>
-      ${sum.newPrefs.length ? html`<p>Lần đầu đặt chân tới ${joinText(sum.newPrefs.map(prefShortJa))}.</p>` : ''}
+      ${sum.newPrefs.length ? html`<p>Lần đầu đặt chân tới ${joinText(sum.newPrefs.map(prefName))}.</p>` : ''}
       ${sum.best ? html`<p>Nơi bạn chấm điểm cao nhất: <a href="#/places/${sum.best.placeId}">${sum.best.name}</a>.</p>` : ''}
       ${p.count ? html`<p>Lịch trình: ${sum.done}/${sum.planned} mục đã xong, ${p.onTime}/${p.count} mục bắt đầu đúng giờ${p.avgDelay ? `, trung bình ${p.avgDelay > 0 ? 'trễ' : 'sớm'} ${fmtDuration(Math.abs(p.avgDelay))}` : ''}.</p>` : ''}
       ${sum.overBudget ? html`<p class="notice">Chuyến này vượt ngân sách ${fmtYen(sum.spent - sum.budget)}.</p>` : ''}

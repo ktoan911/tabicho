@@ -11,7 +11,7 @@ export const BACKUP_STORES = [
 ];
 
 /** Những khoá meta KHÔNG đưa vào bản sao lưu (bí mật hoặc chỉ có nghĩa trên máy này). */
-const META_SKIP = new Set(['ai', 'lastBackup']);
+const META_SKIP = new Set(['ai', 'turso', 'lastBackup']);
 
 /**
  * Dựng nội dung data.json từ ảnh chụp dữ liệu.

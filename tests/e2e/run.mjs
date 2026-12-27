@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Kiểm thử đầu-cuối: chạy app thật trong Chrome (qua Playwright) và đi hết các luồng chính.
-// Mọi dịch vụ ngoài (nền bản đồ, Nominatim, Open-Meteo, DeepInfra, Gemini) đều được giả lập nên không cần mạng.
+// Mọi dịch vụ ngoài (nền bản đồ, Nominatim, Open-Meteo, DeepInfra, Gemini, Tavily, NAVITIME, Turso) đều được giả lập nên không cần mạng.
 //
 // Chạy:  node tests/e2e/run.mjs            (cần `npm i -D playwright`, hoặc đặt PLAYWRIGHT_DIR)
 // Biến môi trường: CHROME_PATH (đường dẫn Chrome), SHOTS (thư mục lưu ảnh chụp màn hình),
 // KEEP_GOING=1 (bước hỏng thì ghi lại rồi chạy tiếp, để xem hết lỗi trong một lần)
 
+import { createHrana } from '../hrana.mjs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { readFile, mkdir } from 'node:fs/promises';
@@ -121,7 +122,12 @@ page.on('dialog', async (d) => { problems.push(`hộp thoại không mong đợi
 // ---- Giả lập dịch vụ ngoài ----
 const aiCalls = [];
 let aiMode = 'ok';
-await ctx.route(/tile\.openstreetmap\.org|cyberjapandata\.gsi\.go\.jp/, (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PNG_1X1 }));
+const MAP_STYLE = { version: 8, sources: { t: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } }, layers: [
+  { id: 'nen', type: 'background', paint: { 'background-color': '#dfe9d8' } },
+  { id: 'ten', type: 'symbol', source: 't', layout: { 'text-field': ['get', 'name:nonlatin'] } },
+] };
+await ctx.route('https://tiles.openfreemap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(MAP_STYLE) }));
+await ctx.route(/cyberjapandata\.gsi\.go\.jp/, (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: PNG_1X1 }));
 await ctx.route('https://nominatim.openstreetmap.org/**', (r) => {
   const url = new URL(r.request().url());
   const cors = { 'Access-Control-Allow-Origin': '*' };
@@ -158,6 +164,41 @@ await ctx.route('https://generativelanguage.googleapis.com/**', (r) => {
   searchCalls.push({ url: req.url(), key: req.headers()['x-goog-api-key'], q: req.postDataJSON().contents[0].parts[0].text });
   return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'GOOGLE-NOTE: 輪王寺 mở cửa 8:00, vé 400 yên.' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.com/rinnoji', title: 'rinnoji.example' } }], webSearchQueries: ['日光 冬'], searchEntryPoint: { renderedContent: '<div>Google: 日光 冬</div>' } } }] }) });
 });
+// Tavily: gọi thẳng bị trình duyệt chặn, phải đi qua hàm trung gian của app.
+const tavilyCalls = [];
+await ctx.route('https://api.tavily.com/**', (r) => r.abort());
+await ctx.route('**/api/tavily', (r) => {
+  tavilyCalls.push({ auth: r.request().headers().authorization, q: r.request().postDataJSON().query });
+  return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'Đang mùa lá đỏ.', results: [{ title: 'Kyoto', url: 'https://example.com/kyoto', content: 'TAVILY-NOTE' }] }) });
+});
+const naviCalls = [];
+await ctx.route('https://navitime-route-totalnavi.p.rapidapi.com/**', (r) => {
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+  const q = new URL(r.request().url()).searchParams;
+  naviCalls.push({ key: r.request().headers()['x-rapidapi-key'], q });
+  const pt = (name, id, lat, lon) => ({ type: 'point', name, node_id: id, coord: { lat, lon } });
+  const nakano = pt('中野', '101', 35.7056, 139.6657);
+  const shinjuku = pt('新宿', '102', 35.6896, 139.7006);
+  const link = { id: '55', direction: 'up', from: { id: '101' }, to: { id: '102' } };
+  const train = (line, transport, more = {}) => ({ type: 'move', move: 'local_train', line_name: line, time: 10, transport, ...more });
+  const items = q.has('options')
+    ? [{ summary: { move: { time: 9 } }, sections: [nakano, train('ＪＲ中央線', { links: [link], calling_at: [{ name: '大久保', node_id: '103', coord: { lat: 35.7008, lon: 139.6973 } }] }), shinjuku] }]
+    : [{ summary: { move: { time: 75, fare: { unit_0: 1020, unit_48: 1012, unit_114: 838 } } }, sections: [nakano, train('ＪＲ中央線', { fare: { unit_48: 170 } }), shinjuku],
+      fares: [nakano, train('ＪＲ中央線', { fare: { unit_113: 0 } }, { use_commuter_pass: true }), shinjuku, train('小田急線', { fare: { unit_114: 838 } }), pt('鎌倉', '104', 35.319, 139.55)] }];
+  return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ items }) });
+});
+// Turso: máy chủ thu nhỏ chạy SQL thật, dùng chung cho hai "máy".
+const hrana = createHrana({ token: 'turso-token-1' });
+let tursoDown = false;
+const mockTurso = (c) => c.route('https://test-db.turso.io/**', (r) => {
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+  if (tursoDown) return r.abort();
+  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+  const out = hrana.handle(r.request().headers().authorization, r.request().postDataJSON());
+  return r.fulfill({ status: out.status, contentType: 'application/json', headers: cors, body: JSON.stringify(out.json) });
+});
+await mockTurso(ctx);
 const speechCalls = [];
 const assistantScript = []; // câu trả lời dựng sẵn cho trợ lý, lấy lần lượt
 await ctx.route('https://api.deepinfra.com/**', async (r) => {
@@ -181,7 +222,8 @@ await ctx.route('https://api.deepinfra.com/**', async (r) => {
   if (aiMode === '401') return r.fulfill({ status: 401, contentType: 'application/json', headers: cors, body: JSON.stringify({ error: { message: 'Invalid token' } }) });
   const sys = typeof body.messages[0].content === 'string' ? body.messages[0].content : '';
   let content = 'OK';
-  if (/read a photo that a traveller/.test(sys)) content = JSON.stringify({ kind: 'goshuin', summary_vi: 'Trang sổ goshuin', goshuin: [
+  if (/Hepburn romaji reading/.test(sys)) content = JSON.stringify({ readings: body.messages[1].content.split('\n').map((_, i) => ({ n: i + 1, reading: `Yomi-ji ${i + 1}` })) });
+  else if (/read a photo that a traveller/.test(sys)) content = JSON.stringify({ kind: 'goshuin', summary_vi: 'Trang sổ goshuin', goshuin: [
     { place_name: '六波羅蜜寺', place_reading: 'Rokuharamitsu-ji', place_type: 'temple', prefecture_code: 26, date_text: '令和七年十一月三日', center_text: '六波羅堂', confidence: 0.9 },
     { place_name: '清水寺', place_type: 'temple', prefecture_code: 26, date_text: null, center_text: '大悲閣', confidence: 0.4 },
   ] });
@@ -391,7 +433,7 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('#mv-map .pin').length === 2);
     assert.match(await text('main'), /đặt chân tới\s+1\s+trong 47 tỉnh/);
     await page.click('.tilemap [data-code="26"]');
-    assert.match(await sheet().innerText(), /Kyoto[\s\S]*清水寺/);
+    assert.match(await sheet().innerText(), /Kyoto[\s\S]*Kiyomizu-dera/);
     await sheet().locator('.sheet-head [data-act=close-sheet]').click();
     await noSheet();
     await shot('03-map');
@@ -899,9 +941,9 @@ try {
     assert.equal(await count('foods'), 2);
   });
 
-  await step('Tàu và vé tháng: khai báo, ước tính khi chưa có Google, rồi tra Google', async () => {
+  await step('Tàu và vé tháng: khai báo, ước tính khi chưa có key, rồi tìm trên web', async () => {
     await go('#/rail');
-    assert.match(await mainText(), /Chưa có key Gemini/);
+    assert.match(await mainText(), /Chưa có key tìm web/);
     await page.click('[data-act=pass]');
     const s = sheet();
     await s.locator('[name=from]').fill('中野駅');
@@ -923,9 +965,12 @@ try {
     assert.equal(searchCalls.length, 0);
 
     await go('#/settings');
-    await page.fill('[name=searchKey]', 'g-key-456');
+    await page.fill('[name=tavilyKey]', 'tvly-789');
     await page.click('[data-act=search-test]');
-    await expectToast(/Google|tìm/i);
+    await expectToast(/Tìm web được, có 1 nguồn/);
+    assert.equal(tavilyCalls.at(-1).auth, 'Bearer tvly-789');
+    await page.locator('summary', { hasText: 'Dùng Google' }).click();
+    await page.fill('[name=searchKey]', 'g-key-456');
     await page.click('form[data-submit=search-save] button[type=submit]');
     await expectToast(/Đã lưu/);
     await go('#/rail');
@@ -944,6 +989,69 @@ try {
     await sheet().getByText('Nara cuối tuần').click();
     await expectToast(/Đã ghi vào Nara cuối tuần/);
     await shot('23-rail');
+  });
+
+  await step('Vé tháng với NAVITIME: chọn đúng tuyến, giá đã trừ vé tháng', async () => {
+    await go('#/settings');
+    await page.fill('[name=navitimeKey]', 'rapid-321');
+    await page.click('[data-act=fare-test]');
+    await expectToast(/còn trả ¥838 thay vì ¥1012/);
+    await page.click('form[data-submit=fare-save] button[type=submit]');
+    await expectToast(/Đã lưu key NAVITIME/);
+    await go('#/rail');
+    await page.click('[data-act=pass-route]');
+    await sheet().getByText('ＪＲ中央線').click();
+    await expectToast(/Đã ghi tuyến vé tháng/);
+    await page.fill('[name=from]', '中野');
+    await page.fill('[name=to]', '清水寺');
+    const web = searchCalls.length;
+    await page.click('form[data-submit=fare] button[type=submit]');
+    await page.waitForFunction(() => /do NAVITIME tính, đã trừ vé tháng/.test(document.querySelector('main')?.textContent || ''));
+    assert.equal(searchCalls.length, web, 'có giá NAVITIME thì không tìm web nữa');
+    assert.match((await page.locator('.fare').first().innerText()), /¥838[\s\S]*vé tháng bớt ¥174[\s\S]*vé tháng[\s\S]*¥838/);
+    assert.deepEqual(JSON.parse(naviCalls.at(-1).q.get('commuter_pass')), [{ link: '55', start: '101', goal: '102', direction: 'up' }]);
+    assert.equal(naviCalls.at(-1).key, 'rapid-321');
+    await shot('23b-navitime');
+    await go('#/settings');
+    await page.fill('[name=navitimeKey]', '');
+    await page.click('form[data-submit=fare-save] button[type=submit]');
+    await expectToast(/đang tắt/);
+  });
+
+  await step('Bản đồ không còn chữ Hán: ghim, tên nơi, ô tỉnh; AI ghi romaji còn thiếu', async () => {
+    await go('#/map');
+    await page.waitForSelector('.leaflet-marker-icon');
+    const noHan = () => page.evaluate(() => [...document.querySelectorAll('.leaflet-marker-icon, .leaflet-control, .tilemap text')].map((e) => `${e.title || ''} ${e.textContent}`).filter((t) => /[\u3040-\u30ff\u3400-\u9fff]/.test(t)));
+    assert.deepEqual(await noHan(), []);
+    await page.waitForSelector('.maplibregl-canvas', { state: 'attached' });
+    if (await page.locator('[data-act=readings]').count()) {
+      await page.click('[data-act=readings]');
+      await expectToast(/AI đã ghi romaji cho \d+ nơi/);
+      assert.equal(await page.locator('[data-act=readings]').count(), 0);
+    }
+    assert.deepEqual(await noHan(), []);
+    await shot('24b-map-romaji');
+  });
+
+  await step('Goshuin là một tab riêng, có danh sách chùa và đền; Hỏi AI là một tab', async () => {
+    assert.deepEqual(await page.locator('#tabbar .tab').allInnerTexts(), ['Đã đến', 'Goshuin', 'Kế hoạch', 'Hỏi AI', 'Bản đồ', 'Nhật ký', 'Tổng kết']);
+    await page.locator('#tabbar .tab', { hasText: 'Goshuin' }).click();
+    await page.waitForSelector('.photo-grid');
+    assert.match(await text('#tabbar [aria-current]'), /Goshuin/);
+    await page.click('[data-act=show][data-v=temples]');
+    await settle();
+    assert.match(await mainText(), /Đã đến \d+ chùa và \d+ đền/);
+    await page.selectOption('[data-key=need]', 'none');
+    await settle();
+    assert.ok((await page.locator('#it-result .row').allInnerTexts()).every((t) => /chưa có goshuin/.test(t)));
+    await shot('24c-temples');
+    await page.selectOption('[data-key=need]', '');
+    await settle();
+    await page.click('[data-act=show][data-v=album]');
+    await page.locator('#tabbar .tab-big').click();
+    await page.waitForSelector('.chat-input');
+    assert.match(await text('#tabbar [aria-current]'), /Hỏi AI/);
+    await shot('24d-ai-tab');
   });
 
   await step('Thời tiết: có tuyết hay không, ngày xa xem các năm trước', async () => {
@@ -1158,6 +1266,94 @@ try {
     for (const [s, n] of Object.entries(before)) assert.equal(await count(s), n, `kho ${s} sau khi xoá dữ liệu mẫu`);
   });
 
+  await step('Turso: đẩy lên, máy thứ hai lấy về, sửa hai chiều, mất mạng, xoá một máy', async () => {
+    const counts = async (p) => p.evaluate(async () => {
+      const db = await new Promise((res) => { const q = indexedDB.open('tabicho'); q.onsuccess = () => res(q.result); });
+      const n = (s) => new Promise((res) => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => res(q.result); });
+      const out = {};
+      for (const s of ['places', 'visits', 'items', 'trips', 'expenses', 'foods', 'diaries', 'stations', 'photos', 'outbox']) out[s] = await n(s);
+      db.close();
+      return out;
+    });
+    const synced = (p) => p.waitForFunction(() => /Mọi thứ đã lưu trên Turso/.test(document.querySelector('[data-sync]')?.textContent || ''));
+    const join2 = async (p) => {
+      await p.goto(`${base}/index.html#/data`);
+      await p.fill('[name=url]', 'libsql://test-db.turso.io');
+      await p.fill('[name=token]', 'turso-token-1');
+      await p.click('form[data-submit=turso-on] button[type=submit]');
+      await synced(p);
+    };
+    await go('#/data');
+    await page.fill('[name=url]', 'libsql://test-db.turso.io');
+    await page.fill('[name=token]', 'sai-token');
+    await page.click('form[data-submit=turso-on] button[type=submit]');
+    await expectToast(/từ chối token/);
+    await page.fill('[name=token]', 'turso-token-1');
+    await page.click('form[data-submit=turso-on] button[type=submit]');
+    await expectToast(/Đã nối\. Trên Turso đang có \d+ bản ghi/);
+    await synced(page);
+    await shot('26b-turso');
+    const mine = await counts(page);
+    assert.equal(mine.outbox, 0);
+    assert.ok(mine.photos >= 1);
+    const dump = JSON.stringify([hrana.db.prepare('SELECT * FROM tabicho_records').all(), hrana.db.prepare('SELECT id, info FROM tabicho_photos').all()]);
+    assert.doesNotMatch(dump, /g-key-456|tvly-789|turso-token-1|sk-test-123|apiKey/, 'key và token không được lên Turso');
+    assert.equal(hrana.db.prepare('SELECT count(*) AS n FROM tabicho_photos WHERE image IS NOT NULL').get().n, mine.photos);
+
+    const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 }, locale: 'vi-VN', timezoneId: 'Asia/Tokyo' });
+    await mockTurso(ctx2);
+    await ctx2.route(/tiles\.openfreemap|gsi\.go\.jp|open-meteo|nominatim/, (r) => r.abort());
+    const two = await ctx2.newPage();
+    two.setDefaultTimeout(8000);
+    two.on('pageerror', (e) => problems.push(`máy hai: ${e.message}`));
+    await join2(two);
+    assert.deepEqual(await counts(two), mine, 'máy hai có đủ dữ liệu và ảnh');
+    await two.evaluate(() => { location.hash = '#/goshuin'; });
+    await two.waitForFunction(() => { const i = document.querySelector('.photo-grid img'); return i && i.naturalWidth > 0; });
+
+    // Máy hai sửa, máy một nhận.
+    await two.evaluate(async () => { const st = await import('./src/store.js'); const p = st.all('places')[0]; await st.save('places', { ...p, notes: 'sửa từ máy hai' }); await (await import('./src/sync.js')).syncNow(); });
+    await page.click('[data-act=sync]');
+    await expectToast(/Đã đồng bộ xong/);
+    assert.equal(await page.evaluate(async () => (await import('./src/store.js')).all('places').some((p) => p.notes === 'sửa từ máy hai')), true);
+
+    // Mất mạng: ghi vẫn được, có mạng lại thì tự lên.
+    tursoDown = true;
+    const id = await page.evaluate(async () => { const st = await import('./src/store.js'); const p = await st.save('places', { name: 'Offline', category: 'other' }); return p.id; });
+    await page.waitForFunction(() => /Còn 1 thay đổi chờ gửi/.test(document.querySelector('[data-sync]')?.textContent || ''));
+    tursoDown = false;
+    await page.click('[data-act=sync]');
+    await synced(page);
+    const nameOnTwo = () => two.evaluate(async (pid) => { await (await import('./src/sync.js')).syncNow(); return (await import('./src/store.js')).get('places', pid)?.name || null; }, id);
+    assert.equal(await nameOnTwo(), 'Offline');
+    // Xoá ở máy một thì máy hai cũng mất.
+    await page.evaluate(async (pid) => { await (await import('./src/store.js')).remove('places', pid); await (await import('./src/sync.js')).syncNow(); }, id);
+    assert.equal(await nameOnTwo(), null);
+
+    // Xoá riêng máy hai: Turso và máy một giữ nguyên, nối lại là có đủ.
+    await two.evaluate(() => { location.hash = '#/data'; });
+    await two.click('[data-act=wipe]');
+    await two.getByText('Chỉ xoá trên máy này').click();
+    await two.locator('.sheet-layer.open [data-act=yes]').last().click();
+    await two.getByRole('button', { name: 'Xoá sạch' }).click();
+    await two.waitForFunction(() => /#\/home/.test(location.hash));
+    assert.equal((await counts(two)).places, 0);
+    await join2(two);
+    const now = await counts(page);
+    assert.deepEqual(await counts(two), now);
+    assert.equal(now.places, mine.places);
+
+    // Xoá cả trên Turso: máy hai xoá, máy một nhận được.
+    await two.evaluate(async () => { await (await import('./src/sync.js')).wipeRemote(); });
+    assert.equal(hrana.db.prepare('SELECT count(*) AS n FROM tabicho_records WHERE deleted = 0').get().n, 0);
+    await ctx2.close();
+    // Khôi phục cho các bước sau: máy một ngắt kết nối trước khi nhận lệnh xoá.
+    await page.click('[data-act=turso-off]');
+    await sheet().locator('[data-act=yes]').click();
+    await page.waitForSelector('form[data-submit=turso-on]');
+    assert.equal((await counts(page)).places, mine.places);
+  });
+
   await step('Hướng dẫn: giới thiệu lần đầu, nút dấu hỏi, trang chung, tắt và bật lại', async () => {
     await page.evaluate(async () => { const s = await import('./src/store.js'); await s.setMeta('guideSeen', {}); });
     await go('#/places');
@@ -1219,8 +1415,8 @@ try {
     await ctx.setOffline(false);
   });
 
-  // Không tính: lỗi mạng do cố ý tắt mạng, và lỗi của tệp ZIP hỏng mà bài kiểm thử cố ý đưa vào.
-  const real = problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|Đây không phải tệp ZIP hợp lệ/.test(p));
+  // Không tính: lỗi mạng do cố ý tắt mạng, lỗi của tệp ZIP hỏng và token sai mà bài kiểm thử cố ý đưa vào.
+  const real = problems.filter((p) => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|Đây không phải tệp ZIP hợp lệ|Turso từ chối token/.test(p));
   assert.deepEqual(real, [], 'không được có lỗi JavaScript hay hộp thoại ngoài ý muốn');
   console.log(`\nXong: ${steps.length} bước đều đạt. Số lần gọi AI (giả lập): ${aiCalls.length}.`);
 } catch (err) {

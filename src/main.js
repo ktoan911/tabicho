@@ -3,6 +3,7 @@
 import { html, icon, $ } from './dom.js';
 import * as store from './store.js';
 import { requestPersist } from './db.js';
+import { startSync } from './sync.js';
 import { installEvents, setViewActions, setRerender, hydratePhotos, reportError, sheetOpen, toast } from './ui/core.js';
 import { APP } from './models.js';
 
@@ -25,7 +26,9 @@ import { guideKey } from './lib/guides.js';
 
 const TABS = [
   { id: 'home', hash: '#/home', label: 'Đã đến', icon: 'pin' },
+  { id: 'goshuin', hash: '#/goshuin', label: 'Goshuin', icon: 'stamp' },
   { id: 'trips', hash: '#/trips', label: 'Kế hoạch', icon: 'bag' },
+  { id: 'ai', hash: '#/ai', label: 'Hỏi AI', icon: 'spark', big: true },
   { id: 'map', hash: '#/map', label: 'Bản đồ', icon: 'map' },
   { id: 'diary', hash: '#/diary', label: 'Nhật ký', icon: 'book' },
   { id: 'summary', hash: '#/summary', label: 'Tổng kết', icon: 'chart' },
@@ -86,7 +89,7 @@ function match(segs) {
 }
 
 function renderTabs(active) {
-  $('#tabbar').innerHTML = html`${TABS.map((t) => html`<a class="tab" href="${t.hash}"${t.id === active ? html` aria-current="page"` : ''}>${icon(t.icon, 22)}<span>${t.label}</span></a>`)}`.s;
+  $('#tabbar').innerHTML = html`${TABS.map((t) => html`<a class="tab${t.big ? ' tab-big' : ''}" href="${t.hash}"${t.id === active ? html` aria-current="page"` : ''}><span class="tab-ic">${icon(t.icon, t.big ? 28 : 22)}</span><span>${t.label}</span></a>`)}`.s;
 }
 
 function renderTop({ title, back, top }, help) {
@@ -94,7 +97,7 @@ function renderTop({ title, back, top }, help) {
   $('#topbar').innerHTML = html`
     ${back ? html`<a class="icon-btn" href="${back}" aria-label="Quay lại">${icon('back')}</a>` : ''}
     <h1>${title || APP.name}</h1>
-    <div class="top-actions">${top || ''}${back ? '' : html`<a class="icon-btn" href="#/ai" aria-label="Trợ lý AI">${icon('spark')}</a>`}${guide.guideButton(help)}${back ? '' : html`<a class="icon-btn" href="#/settings" aria-label="Cài đặt">${icon('gear')}</a>`}</div>`.s;
+    <div class="top-actions">${top || ''}${guide.guideButton(help)}${back ? '' : html`<a class="icon-btn" href="#/settings" aria-label="Cài đặt">${icon('gear')}</a>`}</div>`.s;
   document.title = title ? `${title} — ${APP.name}` : `${APP.name} — ${APP.tagline}`;
 }
 
@@ -115,7 +118,7 @@ async function render({ keepScroll = false } = {}) {
   try {
     view = found
       ? await found.fn(found.params, query)
-      : { title: 'Không tìm thấy', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Mục này không còn trong app</p><p>App đã gom lại còn năm mục ở thanh dưới màn hình.</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
+      : { title: 'Không tìm thấy', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Mục này không còn trong app</p><p>Các mục hiện có nằm ở thanh dưới màn hình.</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
   } catch (err) {
     console.error(err);
     view = { title: 'Lỗi', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Không mở được màn hình này</p><p>${err?.message || 'Lỗi không xác định.'}</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
@@ -186,8 +189,10 @@ async function start() {
   }
   applyTheme();
   let queued = false;
-  store.onChange(() => {
+  store.onChange(({ remote }) => {
     applyTheme();
+    // Có thay đổi từ máy khác trong lúc đang gõ dở: đừng vẽ lại, kẻo mất chữ.
+    if (remote && document.activeElement?.closest('#view input, #view textarea, #view select')) return;
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
@@ -200,6 +205,7 @@ async function start() {
   window.addEventListener('hashchange', () => render());
   await render();
   registerServiceWorker();
+  startSync();
   // Dọn ảnh mồ côi còn sót từ lần đóng app đột ngột; xin trình duyệt giữ dữ liệu lâu dài.
   setTimeout(() => {
     if (!sheetOpen()) store.sweepOrphanPhotos().catch(() => {});

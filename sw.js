@@ -4,7 +4,7 @@
 // hãy chạy lại lệnh đó để trình duyệt nhận ra bản mới (unit test sẽ báo nếu quên).
 
 /* stamp:start */
-const VERSION = 'bd1068aaf2be';
+const VERSION = '5d183a262c43';
 const SHELL = [
   "./",
   "assets/fonts/BeVietnamPro-Bold.woff2",
@@ -38,18 +38,22 @@ const SHELL = [
   "src/lib/holidays.js",
   "src/lib/image.js",
   "src/lib/money.js",
+  "src/lib/navitime.js",
   "src/lib/planner.js",
   "src/lib/rail.js",
+  "src/lib/romaji-map.js",
   "src/lib/search.js",
   "src/lib/share.js",
   "src/lib/stats.js",
   "src/lib/text.js",
   "src/lib/timeline.js",
+  "src/lib/turso.js",
   "src/lib/weather.js",
   "src/lib/zip.js",
   "src/main.js",
   "src/models.js",
   "src/store.js",
+  "src/sync.js",
   "src/ui/ai-ui.js",
   "src/ui/assistant.js",
   "src/ui/charts.js",
@@ -84,13 +88,17 @@ const SHELL = [
   "vendor/leaflet/images/marker-icon.png",
   "vendor/leaflet/images/marker-shadow.png",
   "vendor/leaflet/leaflet.css",
-  "vendor/leaflet/leaflet.js"
+  "vendor/leaflet/leaflet.js",
+  "vendor/maplibre/leaflet-maplibre-gl.js",
+  "vendor/maplibre/maplibre-gl-csp-worker.js",
+  "vendor/maplibre/maplibre-gl-csp.js",
+  "vendor/maplibre/maplibre-gl.css"
 ];
 /* stamp:end */
 
 const CACHE = `tabicho-${VERSION}`;
 const TILES = 'tabicho-tiles-v1';
-const TILE_HOSTS = ['tile.openstreetmap.org', 'cyberjapandata.gsi.go.jp'];
+const TILE_HOSTS = ['tiles.openfreemap.org', 'cyberjapandata.gsi.go.jp'];
 const TILE_LIMIT = 400;
 
 self.addEventListener('install', (event) => {

@@ -2,19 +2,19 @@
 
 import { html, raw, icon, joinText } from '../dom.js';
 import { TRAVEL_MODES, category } from '../models.js';
-import { prefShortJa } from '../data/prefectures.js';
+import { prefName } from '../data/prefectures.js';
 import { today, hmToMin, minToHm, fmtDuration, fmtDate } from '../lib/dates.js';
 import { hasPos, fmtDistance } from '../lib/geo.js';
 import { fmtYen } from '../lib/text.js';
 import { schedule, optimize, gmapsDirectionsUrl, DETOUR } from '../lib/planner.js';
 import { buildIndex } from '../lib/stats.js';
-import { suggestPrompt, suggestResult, nearbyQuestion } from '../lib/ai-prompts.js';
+import { suggestPrompt, suggestResult, nearbyQuestion, nearbyQueries } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, toast, busy, confirmDialog, emptyState, rerender, currentPosition, reportError } from './core.js';
 import { catBadge, pickPlace } from './widgets.js';
 import { needAi, askJson, aiButton } from './ai-ui.js';
-import { createMap, numberIcon, popupHtml, fitTo } from './map.js';
-import { searchOn, googleSearch, sourcesBlock, locatePlaces, nearbyPlaces, lastVisitedPlace, passStops, getPass } from './tools.js';
+import { createMap, mapName, numberIcon, popupHtml, fitTo } from './map.js';
+import { searchOn, webSearch, sourcesBlock, locatePlaces, nearbyPlaces, lastVisitedPlace, passStops, getPass } from './tools.js';
 
 const DEFAULT_PLAN = { name: '', date: today(), startTime: '09:00', mode: 'transit', goal: 'time', startKind: 'first', startPos: null, returnToStart: false, stops: [] };
 const getPlan = () => ({ ...DEFAULT_PLAN, ...(store.getMeta('planner', {}) || {}) });
@@ -28,7 +28,7 @@ function resolveStop(entry) {
     if (!p) return null;
     const g = p.goshuin || {};
     return {
-      id: entry.key, name: p.name, sub: joinText([category(p.category).vi, prefShortJa(p.pref)], ' / '), category: p.category, href: `#/places/${p.id}`,
+      id: entry.key, name: p.name, reading: p.reading, alias: p.alias, sub: joinText([category(p.category).vi, prefName(p.pref)], ' / '), category: p.category, href: `#/places/${p.id}`,
       lat: p.lat, lng: p.lng, stay: entry.stay ?? p.stayMin ?? 30, open: hmToMin(g.open), close: hmToMin(g.close), hours: g.open || g.close ? `goshuin ${g.open || '?'}–${g.close || '?'}` : '',
     };
   }
@@ -49,7 +49,7 @@ export async function addStops(keys) {
 
 // ---------- AI gợi ý điểm đến ----------
 
-/** @param {{request?: string, around?: string, km?: number}} init around: tên khu vực để tìm Google quanh đó */
+/** @param {{request?: string, around?: string, km?: number}} init around: tên khu vực để tìm web quanh đó */
 export function openAiSuggest({ request: defaultRequest = '', around = '', km = 30 } = {}) {
   if (!needAi()) return Promise.resolve();
   const db = store.snapshot();
@@ -63,7 +63,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
         <button type="submit" class="btn btn-primary">${icon('spark', 18)}<span>Gợi ý</span></button>
       </form>
       <div data-out class="stack"></div>
-      <p class="ai-note">${searchOn() ? 'App tìm Google trước rồi nhờ AI chọn.' : 'Chưa có key Gemini nên AI chỉ gợi ý từ kiến thức chung, không tìm Google.'} Hãy kiểm tra lại giờ mở cửa. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
+      <p class="ai-note">${searchOn() ? 'App tìm trên web trước rồi nhờ AI chọn.' : 'Chưa có key tìm web nên AI chỉ gợi ý từ kiến thức chung, không tra trên web.'} Hãy kiểm tra lại giờ mở cửa. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
     </div>`,
     actions: {
       ask: async (form) => {
@@ -71,7 +71,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
         if (!request) return;
         const out = form.closest('.sheet').querySelector('[data-out]');
         await busy(form.querySelector('button'), async () => {
-          const found = searchOn() ? await googleSearch(around ? nearbyQuestion({ around, km, request }) : `Search the web for places worth visiting in Japan now: ${request}. Include season, opening hours and fees; give names in Japanese.`) : null;
+          const found = searchOn() ? await webSearch(around ? { question: nearbyQuestion({ around, km, request }), queries: nearbyQueries({ around, request }) } : { question: `Search the web for places worth visiting in Japan now: ${request}. Include season, opening hours and fees; give names in Japanese.`, queries: [`日本 観光 おすすめ ${request}`] }) : null;
           const ideas = suggestResult(await askJson(suggestPrompt({
             request: around ? `${request} (quanh ${around}, trong khoảng ${km} km)` : request,
             research: found?.text || '',
@@ -84,7 +84,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
             ? html`<ul class="list">${ideas.map((i, n) => html`<li class="row">
                 ${catBadge(i.category, { visited: false })}
                 <span class="row-main"><span class="row-title">${i.name}${i.reading ? html`<span class="reading">${i.reading}</span>` : ''}</span>
-                <span class="row-meta">${joinText([prefShortJa(i.pref), i.city, i.stay ? `khoảng ${i.stay} phút` : ''], ' / ')}</span>
+                <span class="row-meta">${joinText([prefName(i.pref), i.city, i.stay ? `khoảng ${i.stay} phút` : ''], ' / ')}</span>
                 <span class="small">${i.why}</span></span>
                 <span class="row-end"><button type="button" class="btn btn-sm" data-act="wish" data-i="${n}">Muốn đi</button></span>
               </li>`)}</ul>${sourcesBlock(found)}`.s
@@ -145,7 +145,7 @@ export function nearbyView() {
       </section>` : ''}
       <section class="stack">
         <div class="section-head"><h2>Tìm nơi mới</h2></div>
-        ${aiButton('ai', searchOn() ? 'Tìm Google và nhờ AI gợi ý' : 'Nhờ AI gợi ý', { cls: 'btn btn-primary btn-block' })}
+        ${aiButton('ai', searchOn() ? 'Tìm web và nhờ AI gợi ý' : 'Nhờ AI gợi ý', { cls: 'btn btn-primary btn-block' })}
         <a class="btn btn-block" href="#/planner">${icon('route', 18)}<span>Mở thứ tự đi (${getPlan().stops.length} điểm)</span></a>
       </section>
     </div>`,
@@ -215,7 +215,7 @@ export function mountRoute(el, stops, start = null, back = false) {
   const line = [...(start ? [start] : []), ...stops, ...(start && back ? [start] : [])].map((p) => [p.lat, p.lng]);
   if (line.length > 1) L.polyline(line, { color: '#257de0', weight: 4, opacity: 0.85 }).addTo(map);
   if (start) L.marker([start.lat, start.lng], { icon: numberIcon('⚑'), title: start.label || 'Xuất phát' }).addTo(map).bindPopup(popupHtml(start.label || 'Xuất phát'));
-  stops.forEach((p, i) => L.marker([p.lat, p.lng], { icon: numberIcon(String(i + 1)), title: p.name }).addTo(map).bindPopup(popupHtml(p.name, p.sub, p.href)));
+  stops.forEach((p, i) => L.marker([p.lat, p.lng], { icon: numberIcon(String(i + 1)), title: mapName(p) }).addTo(map).bindPopup(popupHtml(mapName(p), p.sub, p.href)));
   fitTo(map, [...stops, ...(start ? [start] : [])], { maxZoom: 14 });
   return () => map.remove();
 }

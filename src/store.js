@@ -41,14 +41,20 @@ export function onChange(fn) {
   return () => listeners.delete(fn);
 }
 
-function emit() {
+let emitRemote = true;
+
+/** `remote`: thay đổi đến từ máy khác, không phải do người dùng vừa làm ở đây. */
+function emit(remote = false) {
+  if (!remote) emitRemote = false;
   if (emitQueued) return;
   emitQueued = true;
   queueMicrotask(() => {
     emitQueued = false;
+    const info = { remote: emitRemote };
+    emitRemote = true;
     for (const fn of listeners) {
       try {
-        fn();
+        fn(info);
       } catch (err) {
         console.error(err);
       }
@@ -247,6 +253,36 @@ export async function setMeta(key, value) {
   emit();
 }
 
+/** Ghi một khoá chỉ dùng trên máy này mà không vẽ lại màn hình. */
+export async function setLocalMeta(key, value) {
+  await idb.write([{ store: 'meta', put: { key, value } }], { local: true });
+  meta = { ...meta, [key]: value };
+}
+
+// ---- đồng bộ ----
+
+export const isTracking = () => trash !== null;
+export const refresh = () => emit(true);
+
+/** Nhận thay đổi từ Turso. changes = [{store, id, deleted, value}] */
+export async function applyRemote(changes) {
+  const fresh = changes.filter((c) => {
+    if (c.store === 'meta') return c.deleted ? c.id in meta : JSON.stringify(meta[c.id]) !== JSON.stringify(c.value);
+    const mine = maps[c.store]?.get(c.id);
+    return c.deleted ? !!mine : JSON.stringify(mine) !== JSON.stringify(c.value);
+  });
+  const applied = await idb.applyRemote(fresh);
+  for (const c of applied) {
+    if (c.store === 'meta') {
+      meta = { ...meta };
+      if (c.deleted) delete meta[c.id];
+      else meta[c.id] = c.value;
+    } else if (c.deleted) removeLocal(c.store, [c.id]);
+    else upsertLocal(c.store, c.value);
+  }
+  if (applied.length) emit(true);
+}
+
 // ---- ảnh ----
 
 const urlCache = new Map(); // `${id}:${size}` → object URL
@@ -309,7 +345,9 @@ export async function sweepOrphanPhotos() {
   const used = referencedPhotoIds();
   const keys = await idb.getAllKeys('photos');
   const orphans = keys.filter((k) => !used.has(k));
-  await deletePhotos(orphans);
+  // Chỉ dọn trên máy này: trên Turso, máy khác có thể vẫn còn dùng tới.
+  if (orphans.length) await idb.write([{ store: 'photos', del: orphans }, { store: 'outbox', del: orphans.map((id) => `photos/${id}`) }], { local: true });
+  orphans.forEach(revokePhoto);
   return orphans.length;
 }
 
@@ -327,8 +365,8 @@ export async function importAll(data, { replace }) {
     else if (list.length) ops.push({ store: s, put: list });
   }
   if (replace) ops.push({ store: 'photos', clear: true });
-  // Cài đặt AI (API key) không nằm trong bản sao lưu nên giữ nguyên trên máy này.
-  const keepLocal = ['ai'];
+  // API key và token không nằm trong bản sao lưu nên giữ nguyên trên máy này.
+  const keepLocal = ['ai', 'turso'];
   const metaOps = [];
   if (replace) {
     const kept = keepLocal.filter((k) => k in meta).map((k) => ({ key: k, value: meta[k] }));
@@ -347,7 +385,7 @@ export async function importAll(data, { replace }) {
 }
 
 export async function clearAll() {
-  await idb.write([...DATA_STORES, 'photos', 'meta'].map((s) => ({ store: s, clear: true })));
+  await idb.write([...DATA_STORES, 'photos', 'meta', 'outbox'].map((s) => ({ store: s, clear: true })), { local: true });
   for (const url of urlCache.values()) URL.revokeObjectURL(url);
   urlCache.clear();
   await init();

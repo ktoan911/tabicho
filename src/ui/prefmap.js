@@ -6,6 +6,13 @@ import { byPrefecture, prefLevel, PREF_LEVELS, buildIndex } from '../lib/stats.j
 import * as store from '../store.js';
 import { openSheet, closeSheet, toast } from './core.js';
 import { placeRow } from './widgets.js';
+import { romajiName } from '../lib/text.js';
+
+/** Tên tỉnh trong ô, tên dài thì ngắt làm hai dòng. */
+const tileText = (p) => {
+  const lines = p.tile.split('/');
+  return lines.map((t, i) => `<text x="${p.x + 0.5}" y="${p.y + 0.52 + (i - (lines.length - 1) / 2) * 0.3}">${esc(t)}</text>`).join('');
+};
 
 /** SVG bản đồ ô. Mỗi ô là một nút bấm được (data-act="pref" data-code). */
 export function tileMapSvg(db, { interactive = true } = {}) {
@@ -16,7 +23,7 @@ export function tileMapSvg(db, { interactive = true } = {}) {
     const lv = prefLevel(n, marks.has(p.code));
     const label = `${p.romaji}: ${n ? `${n} địa điểm đã đến` : marks.has(p.code) ? 'đã đặt chân' : 'chưa đến'}`;
     const a = interactive ? ` class="tile lv${lv}" data-act="pref" data-code="${p.code}" tabindex="0" role="button" aria-label="${esc(label)}"` : ` class="lv${lv}"`;
-    return `<g${a}><title>${esc(label)}</title><rect x="${p.x + 0.03}" y="${p.y + 0.03}" width="0.94" height="0.94" rx="0.1"/><text x="${p.x + 0.5}" y="${p.y + 0.52}">${esc(p.short)}</text></g>`;
+    return `<g${a}><title>${esc(label)}</title><rect x="${p.x + 0.03}" y="${p.y + 0.03}" width="0.94" height="0.94" rx="0.1"/>${tileText(p)}</g>`;
   }).join('');
   return raw(`<svg class="tilemap" viewBox="0 0 ${GRID.cols} ${GRID.rows}" role="group" aria-label="Bản đồ 47 tỉnh của Nhật Bản">${tiles}</svg>`);
 }
@@ -37,19 +44,19 @@ export function openPref(code) {
   const marks = new Set((db.meta?.prefMarks || []).map(Number));
   const marked = marks.has(p.code);
   const row = byPrefecture(db).get(p.code);
-  // Thành phố hoặc quận lấy từ phần đầu của ô "Thành phố, địa chỉ" (ví dụ "京都市 東山区" → 京都市).
-  const cities = [...new Set(visited.map((x) => String(x.city || '').trim().split(/[\s,、]+/)[0]).filter(Boolean))];
+  // Thành phố hoặc quận lấy từ phần đầu của ô "Thành phố, địa chỉ" (ví dụ "Kyoto, Higashiyama" → Kyoto); chỉ nêu tên viết bằng chữ Latinh.
+  const cities = [...new Set(visited.map((x) => String(x.city || '').trim().split(/[\s,、]+/)[0]).filter((c) => romajiName({ name: c })))];
 
   return openSheet({
-    title: `${p.romaji} (${p.ja})`,
+    title: p.romaji,
     tall: true,
     body: html`<div class="stack">
       <p class="lede">${row
         ? `Đã đến ${row.places} địa điểm với ${row.visits} lượt ghé${row.goshuin ? `, nhận ${row.goshuin} goshuin` : ''}.`
         : marked ? 'Bạn đã đánh dấu là từng đặt chân tới tỉnh này.' : 'Bạn chưa ghi địa điểm nào ở tỉnh này.'}</p>
-      ${cities.length ? html`<p class="small">Đã ghé ${cities.length} thành phố, quận: ${cities.join('、')}.</p>` : ''}
-      ${visited.length ? html`<div><div class="section-head"><h2>Đã đến</h2></div><ul class="list">${visited.map((x) => placeRow(x, idx))}</ul></div>` : ''}
-      ${wish.length ? html`<div><div class="section-head"><h2>Muốn đi</h2></div><ul class="list">${wish.map((x) => placeRow(x, idx))}</ul></div>` : ''}
+      ${cities.length ? html`<p class="small">Đã ghé ${cities.length} thành phố, quận: ${cities.join(', ')}.</p>` : ''}
+      ${visited.length ? html`<div><div class="section-head"><h2>Đã đến</h2></div><ul class="list">${visited.map((x) => placeRow(x, idx, { title: romajiName(x) || x.name }))}</ul></div>` : ''}
+      ${wish.length ? html`<div><div class="section-head"><h2>Muốn đi</h2></div><ul class="list">${wish.map((x) => placeRow(x, idx, { title: romajiName(x) || x.name }))}</ul></div>` : ''}
       ${!row ? html`<button type="button" class="btn btn-block" data-act="mark">${marked ? 'Bỏ đánh dấu đã đặt chân' : 'Đánh dấu đã từng đặt chân tới đây'}</button>` : ''}
       <a class="btn btn-primary btn-block" href="#/places?pref=${p.code}" data-act="go">${icon('list', 18)}<span>Mở danh sách địa điểm của tỉnh</span></a>
     </div>`,

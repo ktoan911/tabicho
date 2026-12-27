@@ -63,6 +63,21 @@ export function kanaToRomaji(input) {
   return out;
 }
 
+const JAPANESE = /[\u3005\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const HAN = /[\u3005\u3400-\u9fff\uf900-\ufaff]/;
+const titleCase = (s) => s.replace(/(^|\s)([a-z])/g, (m, sp, c) => sp + c.toUpperCase());
+
+/** Tên địa điểm bằng chữ Latinh, lấy từ cách đọc, tên hoặc tên hay gọi. Rỗng nếu chỉ có chữ Hán. */
+export function romajiName(place) {
+  for (const raw of [place?.reading, place?.name, place?.alias]) {
+    const v = String(raw || '').normalize('NFKC').trim();
+    if (!v || HAN.test(v)) continue;
+    const latin = JAPANESE.test(v) ? titleCase(kanaToRomaji(v)) : v;
+    if (/[a-z]/i.test(latin) && !JAPANESE.test(latin)) return latin;
+  }
+  return '';
+}
+
 /**
  * Chuẩn hoá một chuỗi thành khoá so khớp:
  * NFKC → chữ thường → kana thành romaji → bỏ dấu (tiếng Việt, trường âm ō/ū) →
