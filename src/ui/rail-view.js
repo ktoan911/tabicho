@@ -17,8 +17,31 @@ const ui = { q: null, result: null };
 
 const splitNames = (s) => [...new Map(String(s || '').split(/[\n,、，]/).map((x) => x.trim().replace(/駅$/, '')).filter(Boolean).map((x) => [stationKey(x), x])).values()];
 
+const plainName = (s) => String(s || '').replace(/駅$/, '').replace(/[（(][^）)]*[都道府県][）)]$/, '');
+
+/** Hỏi người dùng tuyến nào đúng với vé; chỉ có một tuyến khớp tên đã gõ thì lấy luôn. */
+async function pickPassRoute(pass) {
+  const options = await findPassOptions(pass);
+  if (!options.length) return toast('NAVITIME không tìm thấy tuyến nào giữa hai ga này.');
+  const via = stationKey(pass.via);
+  const fit = via ? options.filter((o) => stationKey(o.lines.join('')).includes(via) || o.stations.some((s) => stationKey(plainName(s.name)) === via)) : [];
+  if (fit.length === 1) return fit[0];
+  const pick = await chooseDialog('Vé tháng của bạn đi tuyến nào?', options.slice(0, 8).map((o, i) => ({
+    id: String(i), label: o.lines.join(', '), hint: joinText([o.changes.length ? `đổi tàu ở ${o.changes.map(plainName).join(', ')}` : 'đi thẳng', o.minutes ? `${o.minutes} phút` : '', `${o.stations.length} ga`]),
+  })));
+  return pick == null ? undefined : options[Number(pick)];
+}
+
+/** Ghi vị trí các ga NAVITIME trả về, để tính được đường rẻ nhất. */
+async function saveStationSpots(stations) {
+  const have = new Map(store.all('stations').map((s) => [stationKey(s.name), s]));
+  const placed = stations.map((s) => ({ ...s, name: plainName(s.name) })).filter((s) => s.lat != null && s.lng != null && have.get(stationKey(s.name))?.lat == null);
+  if (placed.length) await store.saveMany(placed.map((s) => ['stations', { ...(have.get(stationKey(s.name)) || { name: s.name }), lat: s.lat, lng: s.lng, teiki: true }]));
+}
+
 function openPassForm() {
   const p = getPass() || {};
+  let route = null; // tuyến NAVITIME vừa chọn trong form này
   return openSheet({
     title: 'Vé tháng của bạn',
     tall: true,
@@ -27,8 +50,8 @@ function openPassForm() {
       ${field({ name: 'to', label: 'Đến ga', value: p.to, required: true, lang: 'ja', placeholder: '品川' })}
       ${field({ name: 'via', label: 'Đi qua (tuyến hoặc ga)', value: p.via, full: true, lang: 'ja', placeholder: 'JR 京浜東北線' })}
       ${field({ name: 'expires', label: 'Hết hạn', type: 'date', value: p.expires })}
-      ${field({ name: 'stations', label: 'Các ga nằm trên vé', type: 'textarea', rows: 4, full: true, value: (p.stations || []).join('、'), placeholder: '横浜、新子安、鶴見、川崎、蒲田…', hint: 'Xuống ở các ga này không mất thêm tiền. Bấm nút dưới để AI điền, rồi đối chiếu lại.' })}
-      <div class="full"><button type="button" class="btn btn-sm" data-act="fill">${icon('spark', 18)}<span>Nhờ AI điền các ga ở giữa</span></button></div>
+      ${field({ name: 'stations', label: 'Các ga nằm trên vé', type: 'textarea', rows: 4, full: true, value: (p.stations || []).join('、'), placeholder: '横浜、新子安、鶴見、川崎、蒲田…', hint: 'Xuống ở các ga này không mất thêm tiền. Bấm nút dưới để điền, rồi đối chiếu lại.' })}
+      <div class="full"><button type="button" class="btn btn-sm" data-act="fill">${icon('spark', 18)}<span>${navitimeOn() ? 'Tìm tuyến và điền các ga' : 'Nhờ AI điền các ga ở giữa'}</span></button></div>
       <div class="btn-row end"><button type="button" class="btn" data-act="close-sheet">Huỷ</button><button type="submit" class="btn btn-primary">Lưu vé tháng</button></div>
     </form>`,
     actions: {
@@ -36,6 +59,17 @@ function openPassForm() {
         const form = el.closest('form');
         const f = readForm(form);
         if (!f.from || !f.to) return formError(form, 'Nhập ga đầu và ga cuối trước.');
+        if (navitimeOn()) {
+          return busy(el, async () => {
+            const o = await pickPassRoute(f);
+            if (!o) return;
+            route = { from: f.from, to: f.to, ...o };
+            form.elements.stations.value = o.stations.map((s) => plainName(s.name)).join('、');
+            form.elements.via.value = o.lines.join(', ');
+            form.dataset.dirty = '1';
+            toast(`NAVITIME trả về ${o.stations.length} ga trên tuyến này. Bấm “Lưu vé tháng”.`);
+          });
+        }
         if (!aiOn()) return formError(form, 'Chưa bật AI. Xem trong Cài đặt, hoặc tự gõ các ga.');
         return busy(el, async () => {
           const list = await askPassStations(f);
@@ -54,7 +88,10 @@ function openPassForm() {
         for (const n of [from, to]) if (!stations.some((x) => stationKey(x) === stationKey(n))) stations[n === from ? 'unshift' : 'push'](n);
         // Đổi ga hoặc tuyến thì tuyến đã chọn trên NAVITIME không còn đúng nữa.
         const same = p.from === from && p.to === to && (p.via || '') === f.via;
-        await store.setMeta('teiki', { from, to, via: f.via, expires: isYmd(f.expires) ? f.expires : '', stations, ...(same && p.links ? { links: p.links } : {}) });
+        const picked = route && route.from === f.from && route.to === f.to && route.lines.join(', ') === f.via ? route : null;
+        if (picked) await saveStationSpots(picked.stations);
+        const links = picked ? picked.links : same ? p.links : null;
+        await store.setMeta('teiki', { from, to, via: f.via, expires: isYmd(f.expires) ? f.expires : '', stations, ...(links ? { links } : {}) });
         form.dataset.dirty = '';
         closeSheet(true);
         return undefined;
@@ -66,17 +103,10 @@ function openPassForm() {
 /** Chọn đúng tuyến ghi trên vé, để NAVITIME trừ được vé tháng khi tính tiền. */
 async function choosePassRoute() {
   const pass = getPass();
-  const options = await findPassOptions(pass);
-  if (!options.length) return toast('NAVITIME không tìm thấy tuyến nào giữa hai ga này.');
-  const pick = await chooseDialog('Vé tháng của bạn đi tuyến nào?', options.slice(0, 8).map((o, i) => ({
-    id: String(i), label: o.lines.join(', '), hint: joinText([o.changes.length ? `đổi tàu ở ${o.changes.join(', ')}` : 'đi thẳng', o.minutes ? `${o.minutes} phút` : '', `${o.stations.length} ga`]),
-  })));
-  const o = options[Number(pick)];
-  if (pick == null || !o) return undefined;
-  const have = new Map(store.all('stations').map((s) => [stationKey(s.name), s]));
-  const placed = o.stations.filter((s) => s.lat != null && s.lng != null && have.get(stationKey(s.name))?.lat == null);
-  if (placed.length) await store.saveMany(placed.map((s) => ['stations', { ...(have.get(stationKey(s.name)) || { name: s.name.replace(/駅$/, '') }), lat: s.lat, lng: s.lng, teiki: true }]));
-  const names = o.stations.map((s) => s.name.replace(/駅$/, ''));
+  const o = await pickPassRoute({ ...pass, via: '' });
+  if (!o) return undefined;
+  await saveStationSpots(o.stations);
+  const names = o.stations.map((s) => plainName(s.name));
   await store.setMeta('teiki', { ...store.getMeta('teiki'), via: o.lines.join(', '), links: o.links, stations: names.length > 2 ? names : pass.stations });
   return toast('Đã ghi tuyến vé tháng. Từ giờ giá NAVITIME sẽ trừ đoạn này.', { ms: 5000 });
 }

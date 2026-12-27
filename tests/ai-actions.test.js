@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRefs, planActions, runFind, recentRecords, describeTypes, TYPES, SCREENS } from '../src/lib/ai-actions.js';
-import { assistantResult, assistantSystem, compactSnapshot, photoResult, photosNote } from '../src/lib/ai-prompts.js';
+import { missingLookup, goshuinResult, assistantResult, assistantSystem, compactSnapshot, photoResult, photosNote } from '../src/lib/ai-prompts.js';
 
 const T = '2026-12-27';
 const emptyDb = () => ({ places: [], visits: [], items: [], books: [], fortunes: [], charms: [], reminders: [], trips: [], expenses: [], plans: [], routes: [], progress: [], kinds: [], foods: [], events: [], rides: [], stations: [], goals: [], diaries: [], meta: {} });
@@ -157,5 +157,22 @@ test('trợ lý gọi công cụ ngoài: tối đa ba, bỏ thứ không phải 
   const r = assistantResult('{"say":"","tools":[{"name":"search","q":"a"},"x",{"name":"fare"},{"name":"weather"},{"name":"nearby"}]}');
   assert.deepEqual(r.tools.map((t) => t.name), ['search', 'fare', 'weather']);
   assert.match(assistantSystem(compactSnapshot(emptyDb())), /CHƯA DÙNG ĐƯỢC/);
+  assert.match(assistantSystem(compactSnapshot(emptyDb()), { fare: true }), /tính vé tháng\n/);
   assert.doesNotMatch(assistantSystem(compactSnapshot(emptyDb()), { search: true }), /CHƯA DÙNG ĐƯỢC/);
+});
+
+test('trợ lý nói giá vé, thời tiết, giờ mở cửa mà chưa tra thì phải tra lại', () => {
+  const on = { search: true };
+  assert.match(missingLookup('Đi tàu từ 中野 tới 鎌倉 hết bao nhiêu tiền?', 'Khoảng ¥950 một chiều.', [], on), /tool "fare"/);
+  assert.equal(missingLookup('Đi tàu từ 中野 tới 鎌倉 hết bao nhiêu tiền?', 'Khoảng ¥1.034.', ['fare'], on), '');
+  assert.match(missingLookup('Mai ở Nikkō có tuyết không?', 'Có tuyết nhẹ, -3 độ.', [], {}), /tool "weather"/);
+  assert.match(missingLookup('清水寺 mở cửa mấy giờ?', '6:00 đến 18:00', [], on), /tool "search"/);
+  assert.equal(missingLookup('清水寺 mở cửa mấy giờ?', '6:00 đến 18:00', [], {}), '');
+  assert.equal(missingLookup('Tháng này tôi đã chi bao nhiêu tiền tàu?', '3.000 yên', [], on), '');
+  assert.equal(missingLookup('Tôi đã đi những chùa nào?', '清水寺 (3 lần)', [], on), '');
+});
+
+test('tên nơi do AI viết bằng chữ Hán kiểu Trung được đưa về kiểu Nhật', () => {
+  assert.equal(goshuinResult({ place_name: '高德院' }).placeName, '高徳院');
+  assert.equal(goshuinResult({ place_name: '圓教寺' }).placeName, '圓教寺', 'chữ cũ mà nơi đó thật sự dùng thì giữ nguyên');
 });

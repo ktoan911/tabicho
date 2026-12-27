@@ -9,6 +9,7 @@ import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog } from './core.js';
 import { categoryOptions, prefOptions, pickLocation, posText, createPhotoPicker } from './widgets.js';
 import { aiButton, needAi, askJson } from './ai-ui.js';
+import { searchOn, webSearch } from './tools.js';
 
 const GOSHUIN_AVAIL = [['', 'Chưa rõ'], ['yes', 'Có goshuin'], ['no', 'Không có']];
 const GOSHUIN_DIRECT = [['', 'Chưa rõ'], ['yes', 'Có viết trực tiếp'], ['no', 'Chỉ có giấy rời'], ['varies', 'Tuỳ ngày']];
@@ -122,7 +123,9 @@ export function openPlaceForm(place = null, preset = {}) {
         }
         if (!needAi()) return;
         await busy(el, async () => {
-          const r = placeResult(await askJson(placePrompt({ name, hint: [form.elements.city.value, form.elements.reading.value].filter(Boolean).join(' ') })));
+          const hint = [form.elements.city.value, form.elements.reading.value].filter(Boolean).join(' ');
+          const found = searchOn() ? await webSearch({ question: `What is ${name} ${hint} in Japan? Official name, reading, city, history, sect, main deity (御本尊 or 御祭神), blessings (ご利益).`, queries: [`${name} ${hint} 御本尊 御祭神 宗派 ご利益 由緒`] }).catch(() => null) : null;
+          const r = placeResult(await askJson(placePrompt({ name, hint, research: found?.text })));
           if (!r.known) {
             toast('AI không nhận ra địa điểm này. Bạn hãy tự điền nhé.');
             return;

@@ -6,7 +6,7 @@
 
 import { CATEGORIES, KINDS, WRITTEN, LIMITED_TYPES, EXPENSE_TYPES, category } from '../models.js';
 import { isYmd, fmtDate, addDays } from './dates.js';
-import { normalize, fmtYen } from './text.js';
+import { normalize, fmtYen, jaName } from './text.js';
 import { FOOD_KINDS } from './food.js';
 import { stationKey as railKey } from './rail.js';
 import { ENTRY_TYPES } from './timeline.js';
@@ -169,7 +169,7 @@ export function runFind(query, db, refs, limit = 40) {
 // ---------- Lập kế hoạch ----------
 
 /** Khoá so tên địa điểm: chỉ gộp khác biệt về độ rộng ký tự, khoảng trắng và hoa thường. */
-const nameKey = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s・]/g, '');
+const nameKey = (s) => jaName(s).normalize('NFKC').toLowerCase().replace(/[\s・]/g, '');
 const FAITH_SHRINE = /神社|大社|神宮|八幡宮|天満宮|稲荷|宮$/;
 
 /**
@@ -263,6 +263,7 @@ export function planActions(actions, env) {
     if (raw.id) return linkPlace(String(raw.id), mode);
     const spec = readFields('place', Object.fromEntries(['name', 'reading', 'category', 'pref', 'city'].filter((k) => !isEmpty(raw[k])).map((k) => [k, raw[k]])), PLACE_FIELDS);
     if (!spec.name) fail('place: thiếu tên');
+    spec.name = jaName(spec.name);
     const p = findPlace(spec);
     if (p) return { placeId: p.id, placeName: '' };
     if (mode !== 'create') return { placeId: null, placeName: spec.name };

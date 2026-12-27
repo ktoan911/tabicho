@@ -148,3 +148,8 @@ export function fileSlug(str, fallback = 'tabicho') {
     .replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-').slice(0, 60);
   return s || fallback;
 }
+
+// Chữ Hán giản thể hoặc phồn thể mà AI hay viết lẫn vào tên Nhật. Chỉ gồm chữ không dùng trong tên nơi ở Nhật.
+const JA_CHARS = new Map([...'德徳阁閣阴陰阳陽东東观観龙龍圆円宫宮严厳灵霊莲蓮华華门門长長马馬鸟鳥鹤鶴岛島桥橋师師济済广広乐楽药薬云雲净浄'].reduce((rows, ch, i, all) => (i % 2 ? rows : [...rows, [ch, all[i + 1]]]), []));
+/** Đưa tên do AI viết về chữ Hán kiểu Nhật: 高德院 → 高徳院. */
+export const jaName = (name) => [...String(name || '')].map((ch) => JA_CHARS.get(ch) || ch).join('');
