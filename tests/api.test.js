@@ -62,6 +62,18 @@ test('key dán kèm dấu ngoặc hoặc chữ Bearer vẫn dùng được', asy
   assert.deepEqual(seen, Array(3).fill('Bearer SECRET-tv'));
 });
 
+test('DeepInfra từ chối key: gợi ý chỗ dán nhầm mà không lộ key', async () => {
+  for (const [key, hint] of [['tvly-SECRET', /dài 11 ký tự, trông giống key Tavily/], ['SECRET SECRET', /dài 13 ký tự, có khoảng trắng/]]) {
+    await withEnv({ DEEPINFRA_API_KEY: key }, async () => new Response('{}', { status: 401 }), async () => {
+      const res = await ai.POST(asPage('api/ai?op=chat', { body: '{}', cookie: await login() }));
+      const text = await res.text();
+      assert.equal(res.status, 401);
+      assert.match(text, hint);
+      assert.doesNotMatch(text, /SECRET/);
+    });
+  }
+});
+
 test('giọng nói: đường dẫn có /openai trả 404 thì thử đường dẫn còn lại', async () => {
   const urls = [];
   await withEnv(KEYS, async (url, init) => { urls.push([url, init.headers['Content-Type']]); return new Response('{}', { status: urls.length === 1 ? 404 : 200 }); }, async () => {
