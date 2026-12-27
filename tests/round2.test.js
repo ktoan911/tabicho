@@ -198,6 +198,8 @@ test('thời tiết: dựng URL, đọc kết quả, báo lỗi dễ hiểu', as
   const ok = await fetchForecast(35, 135, { fetchImpl: async () => ({ ok: true, json: async () => sample }) });
   assert.equal(ok.length, 2);
   await assert.rejects(fetchForecast(35, 135, { fetchImpl: async () => { throw new TypeError('net'); } }), /Kiểm tra kết nối mạng/);
+  await assert.rejects(fetchForecast(35, 135, { fetchImpl: async () => ({ ok: false, status: 429 }) }), /hết lượt/);
+  await assert.rejects(fetchClimate(1, 1, '2027-01-02', '2027-01-02', { fetchImpl: async () => ({ ok: false, status: 429 }) }), /hết lượt/);
   await assert.rejects(fetchForecast(35, 135, { fetchImpl: async () => ({ ok: false, status: 500 }) }), /lỗi 500/);
   await assert.rejects(fetchForecast(35, 135, { fetchImpl: async () => ({ ok: true, json: async () => ({}) }) }), /không trả về dữ liệu/);
 });

@@ -63,6 +63,8 @@ export function parseForecast(json) {
   });
 }
 
+const BUSY = 'Mạng này đã hết lượt hỏi thời tiết miễn phí. Thử lại sau, hoặc đổi sang mạng khác.';
+
 export async function fetchForecast(lat, lng, { days = 7, fetchImpl = globalThis.fetch } = {}) {
   let res;
   try {
@@ -70,6 +72,7 @@ export async function fetchForecast(lat, lng, { days = 7, fetchImpl = globalThis
   } catch {
     throw new Error('Không tải được dự báo thời tiết. Kiểm tra kết nối mạng rồi thử lại.');
   }
+  if (res.status === 429) throw new Error(BUSY);
   if (!res.ok) throw new Error(`Dịch vụ thời tiết trả về lỗi ${res.status}. Thử lại sau ít phút.`);
   const list = parseForecast(await res.json());
   if (!list.length) throw new Error('Dịch vụ thời tiết không trả về dữ liệu cho vị trí này.');
@@ -116,13 +119,15 @@ export function summarizeClimate(list) {
 /** Thời tiết cùng dịp trong ba năm gần nhất. */
 export async function fetchClimate(lat, lng, from, to, { thisYear = Number(from.slice(0, 4)), years = 3, fetchImpl = globalThis.fetch } = {}) {
   const span = Number(to.slice(0, 4)) - Number(from.slice(0, 4));
+  let busy = false;
   const jobs = Array.from({ length: years }, (_, i) => thisYear - 1 - span - i).map(async (y) => {
     const res = await fetchImpl(archiveUrl(lat, lng, shiftYear(from, y), shiftYear(to, y + span)));
+    if (res.status === 429) busy = true;
     return res.ok ? res.json() : null;
   });
   const got = (await Promise.allSettled(jobs)).filter((r) => r.status === 'fulfilled' && r.value).map((r) => r.value);
   const out = summarizeClimate(got);
-  if (!out) throw new Error('Không tải được thời tiết các năm trước. Kiểm tra mạng rồi thử lại.');
+  if (!out) throw new Error(busy ? BUSY : 'Không tải được thời tiết các năm trước. Kiểm tra mạng rồi thử lại.');
   return { ...out, years: got.length };
 }
 
