@@ -4,7 +4,7 @@
 // hãy chạy lại lệnh đó để trình duyệt nhận ra bản mới (unit test sẽ báo nếu quên).
 
 /* stamp:start */
-const VERSION = '19541ab6327b';
+const VERSION = 'fa946448adb8';
 const SHELL = [
   "./",
   "assets/fonts/BeVietnamPro-Bold.woff2",

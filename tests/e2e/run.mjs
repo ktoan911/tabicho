@@ -801,9 +801,11 @@ try {
     await page.waitForSelector('.msg.pending', { state: 'detached' });
     assert.deepEqual(await counts(), before);
 
-    assistantScript.push({ say: 'Mình đã thêm rồi nhé.', actions: [] });
+    // Nói đã làm mà chưa làm gì: app bắt AI gửi lại một lần; vẫn vậy thì báo cho người dùng.
+    assistantScript.push({ say: 'Mình đã thêm rồi nhé.', actions: [] }, { say: 'Mình đã thêm rồi nhé.', actions: [] });
     await say('thêm đi');
     assert.match(await text('.ai-card:last-child'), /Chưa có gì được lưu/);
+    assert.match(aiCalls.at(-1).body.messages.at(-1).content, /"actions" rỗng nên chưa có gì được lưu/);
     assistantScript.push({ say: 'Mở tổng kết.', open: 'summary' });
     await page.fill('textarea[name=q]', 'mở tổng kết');
     await page.press('textarea[name=q]', 'Enter');

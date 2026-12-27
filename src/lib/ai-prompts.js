@@ -219,7 +219,9 @@ export function suggestResult(raw, { known = [], research = '' } = {}) {
     why: str(o?.why_vi, 300),
     stay: Number.isFinite(Number(o?.stay_min)) && Number(o.stay_min) > 0 ? Math.min(480, Math.round(Number(o.stay_min))) : null,
   })).filter((i) => i.name && !have.has(ideaKey(i.name)));
-  return (text ? ideas.filter((i) => text.includes(ideaKey(i.name))) : ideas).slice(0, 8);
+  // “八坂の塔（法観寺）”: chỉ cần một trong hai tên có trong kết quả.
+  const found = (i) => i.name.split(/[（()）]/).map(ideaKey).some((n) => n.length > 1 && text.includes(n));
+  return (text ? ideas.filter(found) : ideas).slice(0, 8);
 }
 
 // ---------- 5. Viết nhật ký chuyến đi / lượt ghé ----------
