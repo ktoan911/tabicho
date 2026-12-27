@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRefs, planActions, runFind, recentRecords, describeTypes, TYPES, SCREENS } from '../src/lib/ai-actions.js';
-import { missingLookup, goshuinResult, assistantResult, assistantSystem, compactSnapshot, photoResult, photosNote } from '../src/lib/ai-prompts.js';
+import { missingLookup, suggestResult, goshuinResult, assistantResult, assistantSystem, compactSnapshot, photoResult, photosNote } from '../src/lib/ai-prompts.js';
 
 const T = '2026-12-27';
 const emptyDb = () => ({ places: [], visits: [], items: [], books: [], fortunes: [], charms: [], reminders: [], trips: [], expenses: [], plans: [], routes: [], progress: [], kinds: [], foods: [], events: [], rides: [], stations: [], goals: [], diaries: [], meta: {} });
@@ -175,4 +175,11 @@ test('trợ lý nói giá vé, thời tiết, giờ mở cửa mà chưa tra th�
 test('tên nơi do AI viết bằng chữ Hán kiểu Trung được đưa về kiểu Nhật', () => {
   assert.equal(goshuinResult({ place_name: '高德院' }).placeName, '高徳院');
   assert.equal(goshuinResult({ place_name: '圓教寺' }).placeName, '圓教寺', 'chữ cũ mà nơi đó thật sự dùng thì giữ nguyên');
+});
+
+test('gợi ý nơi mới: bỏ nơi đã có, nơi không có trong kết quả tìm web, và tin tên tỉnh hơn mã số', () => {
+  const raw = { ideas: [{ name_ja: '大日寺', prefecture_ja: '徳島県', prefecture_code: 30 }, { name_ja: '極楽寺', prefecture_code: 36 }, { name_ja: '円明寺', prefecture_code: 36 }] };
+  const out = suggestResult(raw, { known: ['極楽寺'], research: '第4番 大日寺 と 第2番 極楽寺' });
+  assert.deepEqual(out.map((i) => [i.name, i.pref]), [['大日寺', 36]]);
+  assert.deepEqual(suggestResult(raw).map((i) => [i.name, i.pref]), [['大日寺', 36], ['極楽寺', 36], ['円明寺', 36]]);
 });

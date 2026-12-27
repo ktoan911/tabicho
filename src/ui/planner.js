@@ -78,7 +78,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
             visited: db.places.filter((p) => idx.visited(p.id)).map((p) => p.name),
             wishlist: db.places.filter((p) => !idx.visited(p.id)).map((p) => p.name),
             liked: db.places.filter((p) => p.rating >= 4).map((p) => p.name),
-          })));
+          })), { known: db.places.map((p) => p.name), research: found?.text });
           out._ideas = ideas;
           out.innerHTML = ideas.length
             ? html`<ul class="list">${ideas.map((i, n) => html`<li class="row">
@@ -88,7 +88,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
                 <span class="small">${i.why}</span></span>
                 <span class="row-end"><button type="button" class="btn btn-sm" data-act="wish" data-i="${n}">Muốn đi</button></span>
               </li>`)}</ul>${sourcesBlock(found)}`.s
-            : '<p class="lede">AI không đưa ra được gợi ý nào. Thử mô tả cụ thể hơn.</p>';
+            : '<p class="lede">Không có gợi ý mới nào chắc chắn. Thử mô tả cụ thể hơn, hoặc tăng khoảng cách.</p>';
         });
       },
       wish: async (el) => {
