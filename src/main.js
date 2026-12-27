@@ -190,15 +190,19 @@ async function start() {
   }
   applyTheme();
   let queued = false;
+  let must = false; // có thay đổi do chính người dùng làm thì luôn vẽ lại
+  // Thay đổi từ máy khác hay từ máy chủ đến trong lúc đang gõ dở: đừng vẽ lại, kẻo mất chữ.
+  const typing = () => document.activeElement?.closest('#view input, #view textarea, #view select') || $('#view input[type=password]')?.value;
   store.onChange(({ remote }) => {
     applyTheme();
-    // Có thay đổi từ máy khác trong lúc đang gõ dở: đừng vẽ lại, kẻo mất chữ.
-    if (remote && (document.activeElement?.closest('#view input, #view textarea, #view select') || $('#view input[type=password]')?.value)) return;
+    if (!remote) must = true;
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
+      const skip = !must && typing();
       queued = false;
-      render({ keepScroll: true });
+      must = false;
+      if (!skip) render({ keepScroll: true });
     });
   });
   const onScroll = () => document.documentElement.classList.toggle('scrolled', window.scrollY > 24);
