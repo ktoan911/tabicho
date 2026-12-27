@@ -50,6 +50,9 @@ function codeForStatus(status) {
   return 'request';
 }
 
+/** Model tự bật suy luận và nhận tham số reasoning_effort. */
+export const thinksByDefault = (model) => /(^|\/)qwen4/i.test(model || '');
+
 /** Bỏ khối suy luận <think>…</think> mà một số model chèn vào đầu câu trả lời. */
 export function stripThinking(text) {
   return String(text || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*?<\/think>/i, '').trim();
@@ -67,18 +70,20 @@ function contentOf(message) {
  * Gọi chat completions.
  * @param {ReturnType<typeof aiConfig>} cfg
  * @param {{messages: object[], vision?: boolean, json?: boolean, maxTokens?: number, temperature?: number,
- *          signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch}} req
+ *          reasoning?: 'none'|'low'|'high'|'xhigh', signal?: AbortSignal, timeoutMs?: number, fetchImpl?: typeof fetch}} req
  * @returns {Promise<{text: string, model: string, usage: object|null}>}
  */
 export async function chat(cfg, req) {
   if (!aiReady(cfg)) throw new AiError(MESSAGES.config, 'config');
-  const { messages, vision = false, json = false, maxTokens = 1200, temperature = 0.3, timeoutMs = 120000 } = req;
+  const { messages, vision = false, json = false, maxTokens = 1200, temperature = 0.3, timeoutMs = 120000, reasoning = 'none' } = req;
   const doFetch = req.fetchImpl || globalThis.fetch;
   const model = vision ? cfg.visionModel : cfg.textModel;
 
-  const send = async (withJsonMode) => {
+  const send = async (withExtras) => {
     const body = { model, messages, max_tokens: maxTokens, temperature };
-    if (withJsonMode) body.response_format = { type: 'json_object' };
+    if (withExtras && json) body.response_format = { type: 'json_object' };
+    // Qwen4 mặc định suy luận trước khi trả lời, tốn thời gian và có thể ăn hết max_tokens.
+    if (withExtras && thinksByDefault(model)) body.reasoning_effort = reasoning;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs);
     const onAbort = () => ctrl.abort(req.signal.reason);
@@ -103,9 +108,9 @@ export async function chat(cfg, req) {
     }
   };
 
-  let res = await send(json);
-  // Một số model không hỗ trợ JSON mode: thử lại một lần không kèm response_format.
-  if (json && res.status === 400) res = await send(false);
+  let res = await send(true);
+  // Một số model hoặc máy chủ không nhận các tuỳ chọn thêm: thử lại một lần với yêu cầu tối giản.
+  if (res.status === 400 && (json || thinksByDefault(model))) res = await send(false);
 
   if (!res.ok) {
     let detail = '';

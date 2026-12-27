@@ -756,7 +756,7 @@ try {
     await page.click('[data-act=ai-test]');
     await expectToast(/Kết nối tốt/);
     assert.equal(aiCalls.at(-1).auth, 'Bearer sk-test-123');
-    assert.equal(aiCalls.at(-1).body.model, 'deepseek-ai/DeepSeek-V4-Flash-0731');
+    assert.equal(aiCalls.at(-1).body.model, 'Qwen/Qwen4-35B-A3B');
     await page.click('[data-act=ai-models]');
     await page.waitForSelector('#pick-vision');
     assert.equal(await page.locator('#pick-vision option').count(), 2); // "Giữ nguyên" + 1 model vision

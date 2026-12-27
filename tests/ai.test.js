@@ -39,7 +39,7 @@ test('ai: gửi đúng địa chỉ, header và thân yêu cầu', async () => {
   assert.equal(calls[0].url, 'https://api.deepinfra.com/v1/openai/chat/completions');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-key');
-  assert.deepEqual(calls[0].body, { model: AI_DEFAULTS.textModel, messages: [{ role: 'user', content: 'hi' }], max_tokens: 50, temperature: 0 });
+  assert.deepEqual(calls[0].body, { model: AI_DEFAULTS.textModel, messages: [{ role: 'user', content: 'hi' }], max_tokens: 50, temperature: 0, reasoning_effort: 'none' });
 
   await chat(cfg, { messages: [imageMessage('đọc ảnh', 'data:image/jpeg;base64,AAAA')], vision: true, json: true, fetchImpl });
   assert.equal(calls[1].body.model, AI_DEFAULTS.visionModel);

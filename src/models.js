@@ -114,8 +114,8 @@ export const TRAVEL_MODES = [
 
 export const AI_DEFAULTS = {
   baseUrl: 'https://api.deepinfra.com/v1/openai',
-  textModel: 'deepseek-ai/DeepSeek-V4-Flash-0731',
-  visionModel: 'Qwen/Qwen3-VL-235B-A22B-Instruct',
+  textModel: 'Qwen/Qwen4-35B-A3B',
+  visionModel: 'Qwen/Qwen4-35B-A3B',
   speechModel: 'openai/whisper-large-v3-turbo',
 };
 
