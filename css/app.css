@@ -1,5 +1,5 @@
 /* Tabichō — ngôn ngữ giao diện:
-   - Cấu trúc theo iOS: tiêu đề lớn thu lại khi cuộn, danh sách gom nhóm trên nền xám, thanh điều hướng nổi mờ kính.
+   - Cấu trúc theo iOS: tiêu đề lớn thu lại khi cuộn, danh sách gom nhóm trên nền xám, thanh điều hướng mờ kính ghim ở mép dưới.
    - Màu và trạng thái theo Material 3: một màu nhấn, nền tông nhạt cho thứ đang chọn, nút chính dạng viên đặc.
    Màu son đỏ chỉ xuất hiện trong mục Chùa đền, vàng chỉ dành cho thành tích. */
 
@@ -33,7 +33,7 @@
   --good: #146c2e;
   --warn-bg: #fff0c9;
   --warn-ink: #5c4300;
-  --glass: rgba(255, 255, 255, .78);
+  --glass: rgba(255, 255, 255, .9);
   --glass-line: rgba(20, 24, 34, .08);
   --shadow: 0 1px 2px rgba(20, 24, 34, .06), 0 8px 28px rgba(20, 24, 34, .14);
   --toast: #2b2e35;
@@ -65,7 +65,7 @@
   --radius: 20px;   /* thẻ, danh sách */
   --r-ctl: 14px;    /* ô nhập, nút trong thẻ */
   --r-img: 12px;    /* ảnh */
-  --tab-h: 74px;    /* thanh điều hướng nổi, tính cả khoảng hở dưới */
+  --tab-h: 62px;    /* thanh điều hướng ghim sát mép dưới */
   --top-h: 56px;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --font: "Be Vietnam Pro", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Noto Sans CJK JP", "Yu Gothic UI", Meiryo, system-ui, sans-serif;
@@ -95,7 +95,7 @@
     --good: #7cd992;
     --warn-bg: #3a2f10;
     --warn-ink: #ffdf94;
-    --glass: rgba(33, 35, 41, .78);
+    --glass: rgba(33, 35, 41, .9);
     --glass-line: rgba(255, 255, 255, .1);
     --shadow: 0 8px 28px rgba(0, 0, 0, .5);
     --toast: #3a3e47;
@@ -142,7 +142,7 @@
   --good: #7cd992;
   --warn-bg: #3a2f10;
   --warn-ink: #ffdf94;
-  --glass: rgba(33, 35, 41, .78);
+  --glass: rgba(33, 35, 41, .9);
   --glass-line: rgba(255, 255, 255, .1);
   --shadow: 0 8px 28px rgba(0, 0, 0, .5);
   --toast: #3a3e47;
@@ -225,12 +225,13 @@ main#view {
   outline: none;
 }
 
+/* Ghim cố định ở mép dưới, đứng yên khi cuộn; phần đệm dưới chừa chỗ cho vạch Home của iPhone */
 .tabbar {
-  position: fixed; z-index: 25; bottom: calc(10px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
-  width: min(calc(100% - 24px), 440px); padding: 5px;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; z-index: 25; inset: auto 0 0;
+  padding: 4px max(8px, env(safe-area-inset-right)) calc(3px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 100px)); justify-content: center;
   background: var(--glass); -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
-  border: 1px solid var(--glass-line); border-radius: 34px; box-shadow: var(--shadow);
+  border-top: 1px solid var(--glass-line);
 }
 .tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0;
@@ -243,7 +244,7 @@ main#view {
 @media (min-width: 900px) {
   .app { padding-left: 232px; }
   .tabbar {
-    top: 12px; bottom: 12px; left: 12px; width: 208px; transform: none; grid-template-columns: 1fr; align-content: start; gap: 4px;
+    inset: 12px auto 12px 12px; width: 208px; border: 0; grid-template-columns: 1fr; justify-content: stretch; align-content: start; gap: 4px;
     padding: 20px 10px; border-radius: 26px; background: var(--enamel); box-shadow: none;
   }
   .tab { flex-direction: row; justify-content: flex-start; gap: 14px; height: 48px; padding: 0 16px; font-size: 15px; border-radius: 24px; }

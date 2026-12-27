@@ -1738,6 +1738,13 @@ try {
     await go('#/home');
     await page.waitForSelector('.tilemap');
     await shot('12-home-demo');
+    // thanh tab ghim sát mép dưới, đứng yên khi cuộn tới cuối trang
+    for (const y of [0, 300, 1e6]) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      const bar = await page.locator('.tabbar').boundingBox();
+      assert.ok(bar.x === 0 && bar.width === 390 && Math.abs(bar.y + bar.height - 844) < 1, `thanh tab lệch khi cuộn ${y}: ${JSON.stringify(bar)}`);
+    }
+    assert.ok(await page.evaluate(() => document.querySelector('#view').lastElementChild.getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top), 'cuối trang không bị thanh tab che');
     await go('#/data');
     await page.click('[data-act=demo-remove]');
     await expectToast(/Đã xoá dữ liệu mẫu/);
