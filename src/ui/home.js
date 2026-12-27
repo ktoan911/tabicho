@@ -33,7 +33,7 @@ function welcome() {
     </div>
     <div class="plate pad stack">
       <p>Ghi lại những nơi bạn đã đến ở Nhật kèm ảnh và goshuin, xem nên đi đâu tiếp, nhờ AI lên tour và tìm đường đi rẻ nhất.</p>
-      <p class="lede">Mọi thứ lưu ngay trên máy này. Muốn giữ chắc và dùng trên nhiều máy thì <a href="#/data">nối Turso</a>.</p>
+      <p class="lede">Mọi thứ lưu ngay trên máy này. Muốn giữ chắc và dùng trên nhiều máy thì <a href="#/data">bật lưu trên Turso</a>.</p>
       <div class="btn-row">
         <button type="button" class="btn btn-primary grow" data-act="add-place">${icon('plus', 18)}<span>Thêm địa điểm đầu tiên</span></button>
         <button type="button" class="btn grow" data-act="demo">Xem thử với dữ liệu mẫu</button>
@@ -81,7 +81,7 @@ export function view() {
 
     ${nextTrip ? html`<ul class="list"><li><a class="row" href="#/trips/${nextTrip.id}"><span class="badge g-culture">${icon('bag', 18)}</span><span class="row-main"><span class="row-title">${nextTrip.name}</span><span class="row-meta">${fmtDate(nextTrip.startDate)}</span></span><span class="row-end"><span class="tag hot">${nextTrip.startDate > now ? relDays(nextTrip.startDate, now) : 'đang đi'}</span></span></a></li></ul>` : ''}
 
-    ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Nối Turso hoặc sao lưu</strong></a></p>` : ''}
+    ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Bật Turso hoặc sao lưu</strong></a></p>` : ''}
 
     ${last ? html`<section class="stack">
       <div class="section-head"><h2>Đi tiếp gần đó</h2><a href="#/nearby">Tìm thêm</a></div>

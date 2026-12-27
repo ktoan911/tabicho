@@ -49,7 +49,7 @@ export function recordVoiceNote({ title = 'Ghi âm thành chữ' } = {}) {
           return;
         }
         chunks = [];
-        rec = new MediaRecorder(stream);
+        rec = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }); // Vercel nhận tối đa 4,5 MB, đủ cho khoảng 15 phút
         rec.ondataavailable = (e) => {
           if (e.data?.size) chunks.push(e.data);
         };

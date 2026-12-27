@@ -11,7 +11,7 @@ import { overall } from '../src/lib/food.js';
 import { stationKey, nearStations } from '../src/lib/rail.js';
 import { fareForKm, tripFare, bestExits, yahooTransitUrl, fareQuestion, farePrompt, fareResult, passStationsResult } from '../src/lib/fares.js';
 import { duplicatePairs, pairKey, mergePlaces } from '../src/lib/duplicates.js';
-import { searchConfig, searchWeb, parseGrounded, SEARCH_MODELS } from '../src/lib/search.js';
+import { searchWeb, parseGrounded, SEARCH_MODELS } from '../src/lib/search.js';
 import { buildBackup, parseBackup, referencedPhotos, BACKUP_STORES } from '../src/lib/backup.js';
 import { DATA_STORES } from '../src/db.js';
 import { hmToMin } from '../src/lib/dates.js';
@@ -318,17 +318,16 @@ test('gộp nơi trùng: chuyển hết liên kết, gộp lượt ghé cùng ng
 // ---------- Tìm Google ----------
 
 test('tìm Google: gửi đúng yêu cầu, thử model kế tiếp khi hết lượt, đọc nguồn', async () => {
-  const cfg = searchConfig({ searchKey: ' k ' });
+  const cfg = { gemini: true };
   const calls = [];
   const good = { candidates: [{ content: { parts: [{ text: 'nghĩ', thought: true }, { text: 'Có tuyết.' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://a.jp', title: 'A' } }, { web: { uri: 'https://a.jp' } }, { web: { uri: 'javascript:1' } }], webSearchQueries: ['日光 雪'], searchEntryPoint: { renderedContent: '<b>q</b>' } } }] };
   const reply = (status, json) => ({ status, json: async () => json });
   const out = await searchWeb(cfg, 'Nikkō?', { fetchImpl: async (u, i) => { calls.push([u, i]); return calls.length === 1 ? reply(429, { error: { message: 'quota' } }) : reply(200, good); } });
   assert.deepEqual([out.text, out.sources, out.queries, out.suggestions], ['Có tuyết.', [{ title: 'A', url: 'https://a.jp' }], ['日光 雪'], '<b>q</b>']);
   assert.deepEqual(calls.map(([u]) => SEARCH_MODELS.findIndex((m) => u.includes(m))), [0, 1]);
-  assert.equal(calls[0][1].headers['x-goog-api-key'], 'k');
-  assert.ok(!calls[0][0].includes('key='), 'key không nằm trong đường dẫn');
+  assert.ok(calls.every(([u]) => u.startsWith('api/gemini?model=')));
   assert.deepEqual(JSON.parse(calls[0][1].body).tools, [{ google_search: {} }]);
-  await assert.rejects(searchWeb(searchConfig({}), 'x'), (e) => e.code === 'config');
+  await assert.rejects(searchWeb({}, 'x'), (e) => e.code === 'config');
   await assert.rejects(searchWeb(cfg, 'x', { fetchImpl: async () => reply(400, { error: { message: 'API key not valid' } }) }), (e) => e.code === 'auth');
   await assert.rejects(searchWeb(cfg, 'x', { fetchImpl: async () => { throw new TypeError('x'); } }), (e) => e.code === 'network');
   await assert.rejects(searchWeb(cfg, 'x', { fetchImpl: async () => reply(200, {}) }), (e) => e.code === 'empty');

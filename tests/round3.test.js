@@ -1,25 +1,23 @@
-// Tavily, NAVITIME có vé tháng, romaji trên bản đồ, và các hàm trung gian.
+// Tavily, NAVITIME có vé tháng, romaji trên bản đồ.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { searchConfig, searchReady, searchWeb, tavilyNotes } from '../src/lib/search.js';
+import { searchReady, searchWeb, tavilyNotes } from '../src/lib/search.js';
 import { findRoutes, passOptions, parseItem } from '../src/lib/navitime.js';
 import { romajiStyle } from '../src/lib/romaji-map.js';
 import { romajiName } from '../src/lib/text.js';
 import { readingsPrompt, readingsResult, nearbyQueries, tourQueries } from '../src/lib/ai-prompts.js';
 import { fareQueries } from '../src/lib/fares.js';
-import { POST as tavilyRelay } from '../api/tavily.js';
-import { POST as tursoRelay } from '../api/turso.js';
 
 const reply = (status, json) => ({ status, ok: status < 300, json: async () => json });
 const HIT = { answer: 'Có tuyết.', results: [{ title: 'A', url: 'https://a.jp', content: 'x'.repeat(5000) }, { title: 'A2', url: 'https://a.jp', content: 'trùng' }, { title: 'J', url: 'javascript:1', content: '' }] };
 
-test('Tavily: gửi đúng key và câu tìm, một câu hỏng vẫn dùng câu còn lại', async () => {
-  const cfg = searchConfig({ tavilyKey: ' tvly-1 ' });
+test('Tavily: gửi đúng câu tìm, một câu hỏng vẫn dùng câu còn lại', async () => {
+  const cfg = { tavily: true };
   assert.ok(searchReady(cfg));
-  assert.ok(!searchReady(searchConfig({})));
+  assert.ok(!searchReady({}));
   const calls = [];
   const out = await searchWeb(cfg, { question: 'dài', queries: ['một', 'hai'] }, { fetchImpl: async (u, i) => { calls.push([u, i]); return calls.length === 1 ? reply(500, {}) : reply(200, HIT); } });
-  assert.deepEqual(calls.map(([u, i]) => [u, i.headers.Authorization, JSON.parse(i.body).query]), [['https://api.tavily.com/search', 'Bearer tvly-1', 'một'], ['https://api.tavily.com/search', 'Bearer tvly-1', 'hai']]);
+  assert.deepEqual(calls.map(([u, i]) => [u, JSON.parse(i.body).query]), [['api/tavily', 'một'], ['api/tavily', 'hai']]);
   assert.deepEqual(out.sources, [{ title: 'A', url: 'https://a.jp' }]);
   assert.match(out.text, /^## hai\nCó tuyết\./);
   await assert.rejects(searchWeb(cfg, 'x', { fetchImpl: async () => reply(401, { detail: { error: 'bad key' } }) }), (e) => e.code === 'auth' && /bad key/.test(e.message));
@@ -29,17 +27,9 @@ test('Tavily: gửi đúng key và câu tìm, một câu hỏng vẫn dùng câu
 
 test('Tavily: có cả hai key thì Google trước, Google hỏng thì sang Tavily', async () => {
   const hosts = [];
-  const out = await searchWeb(searchConfig({ tavilyKey: 't', searchKey: 'g' }), 'x', { fetchImpl: async (u) => { hosts.push(new URL(u).host); return /google/.test(u) ? reply(403, {}) : reply(200, HIT); } });
-  assert.deepEqual(hosts, ['generativelanguage.googleapis.com', 'api.tavily.com']);
+  const out = await searchWeb({ tavily: true, gemini: true }, 'x', { fetchImpl: async (u) => { hosts.push(u.split('?')[0]); return /gemini/.test(u) ? reply(403, {}) : reply(200, HIT); } });
+  assert.deepEqual(hosts, ['api/gemini', 'api/tavily']);
   assert.equal(out.sources.length, 1);
-});
-
-test('Tavily: trình duyệt chặn gọi thẳng thì đi qua hàm trung gian, và nhớ cho lần sau', async () => {
-  const urls = [];
-  const fetchImpl = async (u) => { urls.push(u); if (/^https/.test(u)) throw new TypeError('CORS'); return reply(200, HIT); };
-  await searchWeb(searchConfig({ tavilyKey: 't' }), 'x', { fetchImpl });
-  await searchWeb(searchConfig({ tavilyKey: 't' }), 'y', { fetchImpl });
-  assert.deepEqual(urls, ['https://api.tavily.com/search', 'api/tavily', 'api/tavily']);
 });
 
 test('ghi chú tìm web không vượt quá độ dài cho phép; câu tìm ngắn gọn', () => {
@@ -49,25 +39,6 @@ test('ghi chú tìm web không vượt quá độ dài cho phép; câu tìm ng�
   assert.ok(all.every((q) => q.length < 380));
   assert.equal(fareQueries({ from: '中野', to: '鎌倉', pass: { from: '中野', to: '新宿' } }).length, 2);
   assert.ok(tourQueries({ area: '日光', origin: '東京', startDate: '2027-01-10' }).every((q) => q.length < 380));
-});
-
-test('hàm trung gian: chỉ nhận từ chính trang này, đúng nơi đến, và chuyển tiếp nguyên vẹn', async () => {
-  const req = (headers = {}, body = '{}') => new Request('https://app.example/api', { method: 'POST', headers: { host: 'app.example', origin: 'https://app.example', authorization: 'Bearer 12345678', ...headers }, body });
-  const real = globalThis.fetch;
-  const sent = [];
-  globalThis.fetch = async (u, i) => { sent.push([String(u), i.headers.Authorization, i.body]); return new Response('{"ok":1}', { status: 207 }); };
-  try {
-    assert.equal((await tavilyRelay(req({ origin: 'https://evil.example' }))).status, 403);
-    assert.equal((await tavilyRelay(req({ authorization: '' }))).status, 401);
-    assert.equal((await tavilyRelay(req({}, 'x'.repeat(4001)))).status, 413);
-    for (const h of ['', 'evil.example', 'turso.io.evil.example', 'a.turso.io/x', 'a.turso.io@evil.example']) assert.equal((await tursoRelay(req({ 'x-turso-host': h }))).status, 400);
-    assert.equal(sent.length, 0);
-    const res = await tursoRelay(req({ 'x-turso-host': 'a-b.aws-ap-northeast-1.turso.io' }, '{"a":1}'));
-    assert.deepEqual([res.status, await res.text()], [207, '{"ok":1}']);
-    assert.deepEqual(sent, [['https://a-b.aws-ap-northeast-1.turso.io/v2/pipeline', 'Bearer 12345678', '{"a":1}']]);
-  } finally {
-    globalThis.fetch = real;
-  }
 });
 
 // Dựng theo ví dụ trong tài liệu NAVITIME: vé tháng 北千住–表参道, đi tới 渋谷.
@@ -94,21 +65,20 @@ test('NAVITIME: gửi đoạn vé tháng, xếp theo số tiền còn trả, bá
   const urls = [];
   const dear = { ...ITEM, summary: { move: { time: 20, fare: { unit_48: 500, unit_114: 400 } } } };
   const pass = [{ link: '113', start: '1', goal: '2', direction: 'up' }];
-  const out = await findRoutes('k', { from: { nodeId: '1' }, to: { lat: 35.65, lng: 139.7 }, date: '2027-01-10', time: '08:00', pass }, { fetchImpl: async (u, i) => { urls.push([new URL(u), i]); return reply(200, { items: [dear, ITEM, ITEM] }); } });
-  const [url, init] = urls[0];
+  const out = await findRoutes({ from: { nodeId: '1' }, to: { lat: 35.65, lng: 139.7 }, date: '2027-01-10', time: '08:00', pass }, { fetchImpl: async (u) => { urls.push(new URL(u, 'https://app.example/')); return reply(200, { items: [dear, ITEM, ITEM] }); } });
+  const [url] = urls;
   assert.deepEqual(['start', 'goal', 'start_time', 'order'].map((k) => url.searchParams.get(k)), ['1', '35.650000,139.700000', '2027-01-10T08:00:00', 'commuter_pass_price']);
   assert.deepEqual(JSON.parse(url.searchParams.get('commuter_pass')), pass);
-  assert.equal(init.headers['X-RapidAPI-Key'], 'k');
-  assert.ok(!url.href.includes('key='));
+  assert.equal(url.pathname, '/api/navitime');
   assert.equal(out.passApplied, true);
   assert.deepEqual(out.routes.map((r) => r.pay), [168, 400]);
-  await assert.rejects(findRoutes('k', { from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(403, { message: 'You are not subscribed to this API.' }) }), (e) => e.code === 'auth' && /not subscribed/.test(e.message));
-  await assert.rejects(findRoutes('k', { from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(429, {}) }), (e) => e.code === 'rate');
+  await assert.rejects(findRoutes({ from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(403, { message: 'You are not subscribed to this API.' }) }), (e) => e.code === 'auth' && /not subscribed/.test(e.message));
+  await assert.rejects(findRoutes({ from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(429, {}) }), (e) => e.code === 'rate');
 });
 
 test('NAVITIME: các tuyến để chọn làm vé tháng, kèm mọi ga ở giữa', async () => {
   const item = { summary: { move: { time: 25 } }, sections: [pt('北千住', '1'), mv('東京メトロ千代田線', { links: [{ id: '113', direction: 'up', from: { id: '1' }, to: { id: '2' } }], calling_at: [{ name: '北千住', node_id: '1' }, { name: '大手町', node_id: '9', coord: { lat: 35.68, lon: 139.76 } }, { name: '表参道', node_id: '2' }] }), pt('表参道', '2')] };
-  const [o, ...rest] = await passOptions('k', { from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(200, { items: [item, item] }) });
+  const [o, ...rest] = await passOptions({ from: { nodeId: '1' }, to: { nodeId: '2' }, date: '2027-01-10' }, { fetchImpl: async () => reply(200, { items: [item, item] }) });
   assert.equal(rest.length, 0);
   assert.deepEqual(o.links, [{ link: '113', start: '1', goal: '2', direction: 'up' }]);
   assert.deepEqual(o.stations.map((s) => s.name), ['北千住', '大手町', '表参道']);

@@ -1,28 +1,19 @@
-// Tìm trên web bằng key của người dùng: Tavily, hoặc Google qua Gemini API (công cụ google_search).
-// DeepInfra không tìm web được nên cần một trong hai key này. Key chỉ lưu trên máy người dùng.
+// Tìm trên web: Tavily, hoặc Google qua Gemini API (công cụ google_search).
+// DeepInfra không tìm web được nên cần một trong hai. Key nằm trong biến môi trường trên Vercel (api/tavily.js, api/gemini.js).
 
 import { AiError } from './ai.js';
+import { apiFetch, gateError } from './api.js';
 
-export const SEARCH_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 /** Thử lần lượt: bản 2.5 có tìm Google miễn phí nhưng Google có thể không mở cho key mới. */
 export const SEARCH_MODELS = ['gemini-2.5-flash', 'gemini-3.8-flash'];
 
-const TAVILY_URL = 'https://api.tavily.com/search';
-/** Hàm trung gian cùng tên miền (api/tavily.js), dùng khi trình duyệt không gọi thẳng Tavily được. */
-const TAVILY_RELAY = 'api/tavily';
-
-export function searchConfig(saved = {}) {
-  const s = (v) => (typeof v === 'string' ? v.trim() : '');
-  const own = s(saved?.searchModel);
-  return { apiKey: s(saved?.searchKey), models: own ? [own] : SEARCH_MODELS, tavilyKey: s(saved?.tavilyKey) };
-}
-
-export const searchReady = (cfg) => !!(cfg?.apiKey || cfg?.tavilyKey);
+/** cfg = {gemini: boolean, tavily: boolean}: máy chủ có key nào. */
+export const searchReady = (cfg) => !!(cfg?.gemini || cfg?.tavily);
 
 const ERR = {
-  config: 'Chưa có key tìm web. Mở Cài đặt để nhập key Tavily hoặc Gemini.',
-  auth: 'Key Gemini không hợp lệ hoặc bị giới hạn. Kiểm tra lại key trong Cài đặt.',
-  model: 'Key Gemini này không dùng được model đang chọn. Mở Cài đặt và nhập tên model khác.',
+  config: 'Chưa bật tìm web. Mở Cài đặt để đăng nhập và xem còn thiếu gì.',
+  auth: 'GEMINI_API_KEY trên Vercel không hợp lệ hoặc bị giới hạn.',
+  model: 'Key Gemini này không dùng được các model tìm kiếm của app.',
   rate: 'Đã hết lượt tìm Google của key Gemini, hoặc tài khoản cần bật thanh toán để tìm Google. Thử lại sau hoặc kiểm tra trong Google AI Studio.',
   server: 'Google đang lỗi. Thử lại sau ít phút.',
   network: 'Không kết nối được tới Google. Kiểm tra mạng rồi thử lại.',
@@ -30,6 +21,11 @@ const ERR = {
   request: 'Google từ chối yêu cầu tìm kiếm.',
   aborted: 'Đã huỷ yêu cầu.',
 };
+
+function throwGate(status) {
+  const gate = status === 404 ? null : gateError(status);
+  if (gate) throw new AiError(gate.message, gate.code, status);
+}
 
 function codeOf(status, message) {
   if (status === 401 || status === 403 || /api key not valid|API_KEY_INVALID/i.test(message)) return 'auth';
@@ -54,9 +50,9 @@ export function parseGrounded(json) {
  * Hỏi một câu, Google tìm rồi tổng hợp.
  * @returns {Promise<{text: string, sources: Array<{title, url}>, queries: string[], suggestions: string}>}
  */
-async function searchGoogle(cfg, question, { signal, fetchImpl = globalThis.fetch, timeoutMs = 90000 } = {}) {
+async function searchGoogle(question, { signal, fetchImpl = apiFetch, timeoutMs = 90000 } = {}) {
   let last = null;
-  for (const model of cfg.models) {
+  for (const model of SEARCH_MODELS) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     const onAbort = () => ctrl.abort();
@@ -65,9 +61,9 @@ async function searchGoogle(cfg, question, { signal, fetchImpl = globalThis.fetc
     let status = 0;
     let json = null;
     try {
-      const res = await fetchImpl(`${SEARCH_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+      const res = await fetchImpl(`api/gemini?model=${model}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: question }] }], tools: [{ google_search: {} }] }),
         signal: ctrl.signal,
       });
@@ -84,6 +80,7 @@ async function searchGoogle(cfg, question, { signal, fetchImpl = globalThis.fetc
       if (!out.text) throw new AiError(ERR.empty, 'empty');
       return out;
     }
+    throwGate(status);
     const detail = String(json?.error?.message || '').slice(0, 200);
     const code = codeOf(status, detail);
     last = new AiError(detail ? `${ERR[code]} (${detail})` : ERR[code], code, status);
@@ -96,7 +93,7 @@ async function searchGoogle(cfg, question, { signal, fetchImpl = globalThis.fetc
 // ---------- Tavily ----------
 
 const TAVILY_ERR = {
-  auth: 'Key Tavily không hợp lệ. Kiểm tra lại key trong Cài đặt.',
+  auth: 'TAVILY_API_KEY trên Vercel không hợp lệ.',
   rate: 'Đã hết lượt tìm của key Tavily. Lượt miễn phí được cấp lại mỗi tháng, xem ở trang quản lý Tavily.',
   server: 'Tavily đang lỗi. Thử lại sau ít phút.',
   network: 'Không kết nối được tới Tavily. Kiểm tra mạng rồi thử lại.',
@@ -106,24 +103,7 @@ const TAVILY_ERR = {
 };
 const tavilyError = (code, detail = '', status = 0) => new AiError(detail ? `${TAVILY_ERR[code]} (${detail})` : TAVILY_ERR[code], code, status);
 
-let useRelay = false; // trình duyệt đã từng chặn lời gọi thẳng trong phiên này
-
-async function tavilyFetch(init, signal, fetchImpl) {
-  if (!useRelay) {
-    try {
-      return await fetchImpl(TAVILY_URL, init);
-    } catch (err) {
-      if (signal.aborted) throw err;
-    }
-  }
-  const res = await fetchImpl(TAVILY_RELAY, init);
-  // Nơi chạy app không có hàm trung gian (chạy trên máy, GitHub Pages) thì coi như không kết nối được.
-  if ([404, 405, 501].includes(res.status)) throw new TypeError('relay unavailable');
-  useRelay = true;
-  return res;
-}
-
-async function tavilyOne(key, query, { signal, fetchImpl, timeoutMs }) {
+async function tavilyOne(query, { signal, fetchImpl, timeoutMs }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   const onAbort = () => ctrl.abort();
@@ -132,12 +112,12 @@ async function tavilyOne(key, query, { signal, fetchImpl, timeoutMs }) {
   let status = 0;
   let json = null;
   try {
-    const res = await tavilyFetch({
+    const res = await fetchImpl('api/tavily', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query: query.slice(0, 380), search_depth: 'advanced', include_answer: true, max_results: 6, country: 'japan' }),
       signal: ctrl.signal,
-    }, ctrl.signal, fetchImpl);
+    });
     status = res.status;
     json = await res.json().catch(() => null);
   } catch {
@@ -147,6 +127,7 @@ async function tavilyOne(key, query, { signal, fetchImpl, timeoutMs }) {
     signal?.removeEventListener('abort', onAbort);
   }
   if (status >= 200 && status < 300) return json || {};
+  throwGate(status);
   const detail = typeof json?.detail?.error === 'string' ? json.detail.error.slice(0, 200) : '';
   throw tavilyError(status === 401 || status === 403 ? 'auth' : [429, 432, 433, 434].includes(status) ? 'rate' : status >= 500 ? 'server' : 'request', detail, status);
 }
@@ -169,8 +150,8 @@ export function tavilyNotes(queries, replies, maxChars = 13000) {
   return { text, sources: sources.slice(0, 12), queries, suggestions: '' };
 }
 
-async function searchTavily(key, queries, { signal, fetchImpl = globalThis.fetch, timeoutMs = 60000 } = {}) {
-  const done = await Promise.allSettled(queries.map((q) => tavilyOne(key, q, { signal, fetchImpl, timeoutMs })));
+async function searchTavily(queries, { signal, fetchImpl = apiFetch, timeoutMs = 60000 } = {}) {
+  const done = await Promise.allSettled(queries.map((q) => tavilyOne(q, { signal, fetchImpl, timeoutMs })));
   // Một câu hỏng thì vẫn dùng các câu còn lại; hỏng hết mới báo lỗi.
   const ok = done.map((d, i) => [queries[i], d]).filter(([, d]) => d.status === 'fulfilled');
   if (!ok.length) throw done[0].reason;
@@ -188,12 +169,12 @@ async function searchTavily(key, queries, { signal, fetchImpl = globalThis.fetch
 export async function searchWeb(cfg, ask, opts = {}) {
   if (!searchReady(cfg)) throw new AiError(ERR.config, 'config');
   const { question, queries } = typeof ask === 'string' ? { question: ask, queries: [ask] } : ask;
-  if (cfg.apiKey) {
+  if (cfg.gemini) {
     try {
-      return await searchGoogle(cfg, question, opts);
+      return await searchGoogle(question, opts);
     } catch (err) {
-      if (!cfg.tavilyKey || err.code === 'aborted') throw err;
+      if (!cfg.tavily || err.code === 'aborted') throw err;
     }
   }
-  return searchTavily(cfg.tavilyKey, queries, opts);
+  return searchTavily(queries, opts);
 }

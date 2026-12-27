@@ -64,8 +64,8 @@ export function view() {
         <ol class="guide-steps">
           <li><strong>Ghi một nơi đã đến.</strong> Ở mục Đã đến, bấm nút “Địa điểm” rồi nhập tên, hoặc ra lệnh cho trợ lý.</li>
           <li><strong>Thêm goshuin hoặc ảnh</strong> cho nơi đó, nếu có.</li>
-          <li><strong>Bật AI.</strong> Vào Cài đặt, nhập key DeepInfra, và key Tavily nếu muốn tìm web.</li>
-          <li><strong>Nối Turso.</strong> Vào Cài đặt, Dữ liệu, dán địa chỉ và token để mọi ghi chép và ảnh được giữ trên Turso.</li>
+          <li><strong>Bật AI.</strong> Đặt key và mật khẩu trên Vercel, rồi vào Cài đặt đăng nhập.</li>
+          <li><strong>Lưu trên Turso.</strong> Có biến của Turso trên Vercel và đã đăng nhập thì mọi ghi chép và ảnh tự được lưu.</li>
         </ol>
         <p class="lede">Dùng quen rồi hãy thử các mục khác. Không mục nào bắt buộc.</p>
       </section>

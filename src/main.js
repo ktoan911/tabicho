@@ -4,6 +4,7 @@ import { html, icon, $ } from './dom.js';
 import * as store from './store.js';
 import { requestPersist } from './db.js';
 import { startSync } from './sync.js';
+import { refreshServer } from './server.js';
 import { installEvents, setViewActions, setRerender, hydratePhotos, reportError, sheetOpen, toast } from './ui/core.js';
 import { APP } from './models.js';
 
@@ -206,6 +207,7 @@ async function start() {
   await render();
   registerServiceWorker();
   startSync();
+  refreshServer();
   // Dọn ảnh mồ côi còn sót từ lần đóng app đột ngột; xin trình duyệt giữ dữ liệu lâu dài.
   setTimeout(() => {
     if (!sheetOpen()) store.sweepOrphanPhotos().catch(() => {});

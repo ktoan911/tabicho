@@ -15,8 +15,8 @@ export const DATA_STORES = [
 ];
 const ALL_STORES = [...DATA_STORES, 'photos', 'meta', 'outbox'];
 
-/** Khoá meta chỉ thuộc về máy này: key, token và lần sao lưu. Không bao giờ được đẩy lên Turso. */
-const LOCAL_META = new Set(['ai', 'turso', 'lastBackup']);
+/** Khoá meta chỉ thuộc về máy này: model AI đã chọn, trạng thái đăng nhập và đồng bộ, lần sao lưu. Không bao giờ được đẩy lên Turso. */
+const LOCAL_META = new Set(['ai', 'turso', 'server', 'lastBackup']);
 const shared = (store, key) => store !== 'outbox' && !(store === 'meta' && LOCAL_META.has(key));
 
 /** Mốc thời gian cho dữ liệu có từ trước khi nối Turso mà không rõ sửa lúc nào: luôn nhường bản trên Turso. */

@@ -1,7 +1,7 @@
 // Dịch vụ dùng chung cho các màn hình và trợ lý: tìm web, vé tháng, giá vé, thời tiết, tìm toạ độ.
 
 import { html } from '../dom.js';
-import { searchConfig, searchReady, searchWeb } from '../lib/search.js';
+import { searchReady, searchWeb } from '../lib/search.js';
 import { fareQuestion, fareQueries, farePrompt, fareResult, tripFare, bestExits, passStationsPrompt, passStationsResult } from '../lib/fares.js';
 import { stationKey } from '../lib/rail.js';
 import { findRoutes, passOptions } from '../lib/navitime.js';
@@ -14,12 +14,13 @@ import { duplicatePairs } from '../lib/duplicates.js';
 import { PREF_POS } from '../data/pref-geo.js';
 import { pref } from '../data/prefectures.js';
 import * as store from '../store.js';
+import { has } from '../server.js';
 import { currentPosition } from './core.js';
 import { aiOn, askJson } from './ai-ui.js';
 
 // ---------- Tìm web ----------
 
-const searchCfg = () => searchConfig(store.getMeta('ai', {}));
+const searchCfg = () => ({ gemini: has('gemini'), tavily: has('tavily') });
 export const searchOn = () => searchReady(searchCfg());
 export const webSearch = (question, opts) => searchWeb(searchCfg(), question, opts);
 
@@ -33,7 +34,7 @@ export function sourcesBlock(found) {
   </div>`;
 }
 
-export const NO_SEARCH = html`<p class="notice">Chưa có key tìm web nên app chưa tra được thông tin mới. <a href="#/settings"><strong>Nhập trong Cài đặt</strong></a></p>`;
+export const NO_SEARCH = html`<p class="notice">Chưa bật tìm web nên app chưa tra được thông tin mới. <a href="#/settings"><strong>Xem trong Cài đặt</strong></a></p>`;
 
 // ---------- Tìm toạ độ ----------
 
@@ -117,20 +118,19 @@ export async function locatePass(onStep = () => {}) {
 
 // ---------- Giá vé ----------
 
-export const navitimeKey = () => String(store.getMeta('ai', {})?.navitimeKey || '').trim();
+export const navitimeOn = () => has('navitime');
 
 /** Các tuyến có thể là vé tháng của người dùng, theo NAVITIME. */
 export async function findPassOptions({ from, to }) {
   const [a, b] = await Promise.all([resolvePoint(from), resolvePoint(to)]);
   if (!a || !b) throw new Error('Không tìm thấy vị trí của ga đầu hoặc ga cuối. Thử gõ tên bằng tiếng Nhật.');
-  return passOptions(navitimeKey(), { from: a, to: b, date: today() });
+  return passOptions({ from: a, to: b, date: today() });
 }
 
 async function navitimeFare({ from, to, date, time }, a, b, pass, stops, signal) {
   const ask = { date: date || today(), time };
-  const key = navitimeKey();
   const links = pass?.links || [];
-  const main = await findRoutes(key, { ...ask, from: a, to: b, pass: links }, { signal });
+  const main = await findRoutes({ ...ask, from: a, to: b, pass: links }, { signal });
   if (!pass || main.passApplied) return { ...main, note: '' };
   // NAVITIME chưa trừ vé tháng cho lần tra này: tự ghép "đi vé tháng tới ga X" với giá từ ga X tới nơi.
   const onPass = pass.stations.some((n) => stationKey(n) === stationKey(from));
@@ -138,7 +138,7 @@ async function navitimeFare({ from, to, date, time }, a, b, pass, stops, signal)
   const more = await Promise.all(exits.map(async (x) => {
     const covered = { line: 'Vé tháng', from, to: x.station.name, fare: 0, minutes: null, covered: true };
     if (stationKey(x.station.name) === stationKey(to)) return [{ title: '', legs: [covered], total: main.routes[0]?.total ?? null, pay: 0, minutes: null, note: '', covered: true }];
-    const r = await findRoutes(key, { ...ask, from: x.station, to: b }, { signal }).catch(() => null);
+    const r = await findRoutes({ ...ask, from: x.station, to: b }, { signal }).catch(() => null);
     return (r?.routes || []).slice(0, 2).map((y) => ({ ...y, legs: [covered, ...y.legs], total: main.routes[0]?.total ?? null, minutes: null, covered: true, note: 'Số phút chưa tính đoạn vé tháng, vì ghép từ hai lần tra.' }));
   }));
   const routes = [...more.flat(), ...main.routes].sort((x, y) => (x.pay ?? 1e9) - (y.pay ?? 1e9)).slice(0, 5);
@@ -147,13 +147,13 @@ async function navitimeFare({ from, to, date, time }, a, b, pass, stops, signal)
 }
 
 /**
- * Tra giá vé. Có key NAVITIME thì lấy giá của NAVITIME; không thì tìm web rồi nhờ AI đọc giá; không nữa thì ước tính theo quãng đường.
+ * Tra giá vé. Có NAVITIME thì lấy giá của NAVITIME; không thì tìm web rồi nhờ AI đọc giá; không nữa thì ước tính theo quãng đường.
  * @returns {Promise<{source: 'navitime'|'web'|'estimate', found: object|null, routes: object[], advice: string, estimate: object|null, exits: object[]}>}
  */
 export async function lookupFare({ from, to, date = '', time = '' }, { signal } = {}) {
   const pass = getPass();
   const stops = passStops();
-  const exact = !!navitimeKey();
+  const exact = navitimeOn();
   const live = searchOn() && aiOn();
   const [a, b] = !exact && live && !stops.length ? [null, null] : await Promise.all([live && !exact ? null : resolvePoint(from), resolvePoint(to)]);
   const out = { source: 'estimate', found: null, routes: [], advice: '', estimate: a && b ? tripFare(a, b, stops) : null, exits: b ? bestExits(stops, b).filter((x) => x.km <= 60) : [] };
@@ -231,7 +231,7 @@ const placeBy = (v, ctx) => {
 
 const TOOLS = {
   async search({ q }, ctx) {
-    if (!searchOn()) return { loi: 'Người dùng chưa nhập key tìm web (Tavily hoặc Gemini) trong Cài đặt nên chưa tìm web được.' };
+    if (!searchOn()) return { loi: 'Tìm web chưa bật (cần đăng nhập và có key Tavily hoặc Gemini trên Vercel) nên chưa tìm web được.' };
     const r = await webSearch(String(q || '').slice(0, 1500), { signal: ctx.signal });
     ctx.found.push(r);
     return { ket_qua: r.text.slice(0, 9000), nguon: r.sources.map((s) => s.title) };

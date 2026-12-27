@@ -1,10 +1,10 @@
-// Kết nối AI qua API tương thích OpenAI (mặc định: DeepInfra).
-// Trình duyệt gọi thẳng tới API bằng key của chính người dùng; key chỉ lưu trên máy.
+// Kết nối AI (DeepInfra, kiểu API của OpenAI) qua hàm api/ai.js. Key nằm trong biến môi trường trên Vercel.
 
 import { AI_DEFAULTS } from '../models.js';
+import { apiFetch, gateError } from './api.js';
 
 export class AiError extends Error {
-  /** @param {'config'|'network'|'auth'|'billing'|'model'|'rate'|'server'|'empty'|'parse'|'aborted'|'request'} code */
+  /** @param {'config'|'login'|'network'|'auth'|'billing'|'model'|'rate'|'server'|'empty'|'parse'|'aborted'|'request'} code */
   constructor(message, code, status = 0) {
     super(message);
     this.name = 'AiError';
@@ -13,24 +13,23 @@ export class AiError extends Error {
   }
 }
 
-/** Gộp cấu hình đã lưu với mặc định; chuỗi rỗng được coi như chưa đặt. */
-export function aiConfig(saved = {}) {
+/** Gộp model đã chọn với mặc định; chuỗi rỗng được coi như chưa đặt. `ready`: đã đăng nhập và máy chủ có key. */
+export function aiConfig(saved, ready) {
   const pick = (v, d) => (typeof v === 'string' && v.trim() ? v.trim() : d);
   return {
-    apiKey: pick(saved.apiKey, ''),
-    baseUrl: pick(saved.baseUrl, AI_DEFAULTS.baseUrl).replace(/\/+$/, ''),
-    textModel: pick(saved.textModel, AI_DEFAULTS.textModel),
-    visionModel: pick(saved.visionModel, AI_DEFAULTS.visionModel),
-    speechModel: pick(saved.speechModel, AI_DEFAULTS.speechModel),
+    ready: !!ready,
+    textModel: pick(saved?.textModel, AI_DEFAULTS.textModel),
+    visionModel: pick(saved?.visionModel, AI_DEFAULTS.visionModel),
+    speechModel: pick(saved?.speechModel, AI_DEFAULTS.speechModel),
   };
 }
 
-export const aiReady = (cfg) => !!(cfg && cfg.apiKey && /^https:\/\//.test(cfg.baseUrl));
+export const aiReady = (cfg) => !!cfg?.ready;
 
 const MESSAGES = {
-  config: 'Chưa nhập API key. Mở Cài đặt → AI để nhập key DeepInfra của bạn.',
-  network: 'Không kết nối được tới máy chủ AI. Kiểm tra mạng; nếu mạng vẫn ổn thì có thể trình duyệt bị chặn gọi trực tiếp (CORS) — khi đó hãy đặt "Địa chỉ API" trỏ tới proxy của bạn.',
-  auth: 'API key không hợp lệ hoặc không có quyền dùng model này.',
+  config: 'Chưa bật AI. Mở Cài đặt để đăng nhập và xem còn thiếu gì.',
+  network: 'Không kết nối được tới máy chủ AI. Kiểm tra mạng rồi thử lại.',
+  auth: 'DEEPINFRA_API_KEY trên Vercel không hợp lệ hoặc không có quyền dùng model này.',
   billing: 'Tài khoản AI hết số dư hoặc chưa cài thanh toán.',
   model: 'Không tìm thấy model. Mở Cài đặt → AI và chọn lại model.',
   rate: 'Máy chủ AI đang bận hoặc bạn gửi quá nhanh. Thử lại sau ít phút.',
@@ -48,6 +47,12 @@ function codeForStatus(status) {
   if (status === 429) return 'rate';
   if (status >= 500) return 'server';
   return 'request';
+}
+
+/** Lỗi do máy chủ của app chứ không phải của DeepInfra. DeepInfra trả 404 khi sai tên model nên bỏ qua mã đó. */
+function throwGate(status) {
+  const gate = status === 404 ? null : gateError(status);
+  if (gate) throw new AiError(gate.message, gate.code, status);
 }
 
 /** Model tự bật suy luận và nhận tham số reasoning_effort. */
@@ -76,7 +81,7 @@ function contentOf(message) {
 export async function chat(cfg, req) {
   if (!aiReady(cfg)) throw new AiError(MESSAGES.config, 'config');
   const { messages, vision = false, json = false, maxTokens = 1200, temperature = 0.3, timeoutMs = 120000, reasoning = 'none' } = req;
-  const doFetch = req.fetchImpl || globalThis.fetch;
+  const doFetch = req.fetchImpl || apiFetch;
   const model = vision ? cfg.visionModel : cfg.textModel;
 
   const send = async (withExtras) => {
@@ -92,9 +97,9 @@ export async function chat(cfg, req) {
       else req.signal.addEventListener('abort', onAbort, { once: true });
     }
     try {
-      return await doFetch(`${cfg.baseUrl}/chat/completions`, {
+      return await doFetch('api/ai?op=chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal: ctrl.signal,
       });
@@ -113,6 +118,7 @@ export async function chat(cfg, req) {
   if (res.status === 400 && (json || thinksByDefault(model))) res = await send(false);
 
   if (!res.ok) {
+    throwGate(res.status);
     let detail = '';
     try {
       const data = await res.json();
@@ -199,47 +205,39 @@ export function imageMessage(text, dataUrls) {
 }
 
 /**
- * Lấy danh sách model của nhà cung cấp. Thử `${base}/models`, rồi tới dạng DeepInfra `/v1/models`.
+ * Lấy danh sách model của DeepInfra.
  * @returns {Promise<Array<{id: string, vision: boolean, chat: boolean, context: number|null, priceIn: number|null, priceOut: number|null}>>}
  */
-export async function listModels(cfg, fetchImpl = globalThis.fetch) {
-  const base = cfg.baseUrl.replace(/\/+$/, '');
-  const urls = [...new Set([`${base}/models`, `${base.replace(/\/openai$/, '')}/models`])];
-  let lastErr = null;
-  for (const url of urls) {
-    try {
-      const res = await fetchImpl(url, { headers: cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {} });
-      if (!res.ok) {
-        lastErr = new AiError(MESSAGES[codeForStatus(res.status)], codeForStatus(res.status), res.status);
-        continue;
-      }
-      const data = await res.json();
-      const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
-      const models = list.filter((m) => m && typeof m.id === 'string').map((m) => {
-        const meta = m.metadata || {};
-        const tags = Array.isArray(meta.tags) ? meta.tags : [];
-        const hasTags = tags.length > 0;
-        return {
-          id: m.id,
-          vision: tags.includes('vision') || /vision|[-/]vl[-/]|\bvl\b|multimodal/i.test(m.id),
-          chat: hasTags ? tags.includes('chat') : true,
-          context: meta.context_length ?? null,
-          priceIn: meta.pricing?.input_tokens ?? null,
-          priceOut: meta.pricing?.output_tokens ?? null,
-        };
-      }).filter((m) => m.chat).sort((a, b) => a.id.localeCompare(b.id));
-      if (models.length) return models;
-    } catch (err) {
-      lastErr = err instanceof AiError ? err : new AiError(MESSAGES.network, 'network');
-    }
+export async function listModels(fetchImpl = apiFetch) {
+  let res;
+  try {
+    res = await fetchImpl('api/ai?op=models');
+  } catch {
+    throw new AiError(MESSAGES.network, 'network');
   }
-  throw lastErr || new AiError('Máy chủ không trả về danh sách model.', 'request');
+  if (!res.ok) {
+    throwGate(res.status);
+    throw new AiError(MESSAGES[codeForStatus(res.status)], codeForStatus(res.status), res.status);
+  }
+  const data = await res.json().catch(() => null);
+  const models = (Array.isArray(data?.data) ? data.data : []).filter((m) => typeof m?.id === 'string').map((m) => {
+    const meta = m.metadata || {};
+    const tags = Array.isArray(meta.tags) ? meta.tags : [];
+    return {
+      id: m.id,
+      vision: tags.includes('vision') || /vision|[-/]vl[-/]|\bvl\b|multimodal/i.test(m.id),
+      chat: tags.length ? tags.includes('chat') : true,
+      context: meta.context_length ?? null,
+      priceIn: meta.pricing?.input_tokens ?? null,
+      priceOut: meta.pricing?.output_tokens ?? null,
+    };
+  }).filter((m) => m.chat).sort((a, b) => a.id.localeCompare(b.id));
+  if (!models.length) throw new AiError('Máy chủ không trả về danh sách model.', 'request');
+  return models;
 }
 
 /**
  * Chuyển một đoạn ghi âm thành chữ (Whisper qua API tương thích OpenAI).
- * Thử `{baseUrl}/audio/transcriptions` trước; nếu máy chủ trả 404 và baseUrl kết thúc bằng /openai
- * thì thử lại ở đường dẫn không có /openai (cách DeepInfra ghi trong tài liệu API).
  * @param {ReturnType<typeof aiConfig>} cfg
  * @param {Blob} blob đoạn ghi âm
  * @param {{language?: string, filename?: string, fetchImpl?: typeof fetch, timeoutMs?: number}} opts
@@ -248,8 +246,8 @@ export async function listModels(cfg, fetchImpl = globalThis.fetch) {
 export async function transcribe(cfg, blob, opts = {}) {
   if (!aiReady(cfg)) throw new AiError(MESSAGES.config, 'config');
   if (!blob || !blob.size) throw new AiError('Đoạn ghi âm trống. Hãy ghi lại.', 'request');
-  const doFetch = opts.fetchImpl || globalThis.fetch;
-  const send = async (url) => {
+  const doFetch = opts.fetchImpl || apiFetch;
+  const send = async () => {
     const form = new FormData();
     form.append('file', blob, opts.filename || `ghi-am.${/mp4|m4a|aac/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : /wav/.test(blob.type) ? 'wav' : 'webm'}`);
     form.append('model', cfg.speechModel);
@@ -258,16 +256,16 @@ export async function transcribe(cfg, blob, opts = {}) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs || 120000);
     try {
-      return await doFetch(url, { method: 'POST', headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: form, signal: ctrl.signal });
+      return await doFetch('api/ai?op=speech', { method: 'POST', body: form, signal: ctrl.signal });
     } catch {
       throw new AiError(MESSAGES.network, 'network');
     } finally {
       clearTimeout(timer);
     }
   };
-  let res = await send(`${cfg.baseUrl}/audio/transcriptions`);
-  if (res.status === 404 && /\/openai$/.test(cfg.baseUrl)) res = await send(`${cfg.baseUrl.replace(/\/openai$/, '')}/audio/transcriptions`);
+  const res = await send();
   if (!res.ok) {
+    throwGate(res.status);
     const code = codeForStatus(res.status);
     throw new AiError(code === 'model' ? 'Máy chủ AI không có dịch vụ chuyển giọng nói thành chữ ở địa chỉ này.' : MESSAGES[code], code, res.status);
   }

@@ -1,20 +1,97 @@
-// Cài đặt: AI (DeepInfra), tìm web (Tavily, Gemini), giá vé (NAVITIME), nhà, giao diện, dữ liệu, hướng dẫn.
+// Cài đặt: đăng nhập, dịch vụ (key nằm trên Vercel), model AI, nhà, giao diện, dữ liệu, hướng dẫn.
 
 import { html, icon, $ } from '../dom.js';
 import { APP, AI_DEFAULTS } from '../models.js';
 import { hasPos } from '../lib/geo.js';
-import { aiConfig, aiReady, chat, listModels } from '../lib/ai.js';
+import { aiConfig, chat, listModels } from '../lib/ai.js';
 import * as store from '../store.js';
-import { field, readForm, formError, toast, busy } from './core.js';
+import { field, readForm, formError, toast, busy, confirmDialog } from './core.js';
 import { pickLocation, posText } from './widgets.js';
-import { searchConfig, searchReady, searchWeb, SEARCH_MODELS } from '../lib/search.js';
+import { searchWeb } from '../lib/search.js';
 import { findRoutes, passOptions } from '../lib/navitime.js';
 import { today, addDays } from '../lib/dates.js';
-import { syncOn } from '../sync.js';
+import { syncOn, syncNow, syncState } from '../sync.js';
+import { server, has, ENV, login, logout, refreshServer, oldKeys, dropOldKeys } from '../server.js';
 import { AI_PRIVACY } from './ai-ui.js';
 
 /** Chuyến mẫu trong tài liệu của NAVITIME. */
 const TEST_TRIP = { from: { nodeId: '00008355' }, exit: { nodeId: '00007820' }, to: { nodeId: '00003544' } };
+
+const SERVICE_ROWS = [
+  ['ai', 'DeepInfra', 'Đọc ảnh goshuin, trợ lý, lên tour, viết nhật ký', 'https://deepinfra.com/dash/api_keys'],
+  ['tavily', 'Tavily', 'Tìm web, miễn phí 1.000 lượt mỗi tháng', 'https://app.tavily.com'],
+  ['navitime', 'NAVITIME', 'Giá vé tàu thật, trừ được vé tháng', 'https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi'],
+  ['turso', 'Turso', 'Lưu mọi ghi chép và ảnh', 'https://app.turso.tech'],
+  ['gemini', 'Gemini', 'Tìm Google, không bắt buộc nếu đã có Tavily', 'https://aistudio.google.com/apikey'],
+];
+
+const ask = (service) => ({
+  ai: async () => {
+    const res = await chat(aiConfig(store.getMeta('ai', {}), true), { messages: [{ role: 'user', content: 'Trả lời đúng một từ: OK' }], maxTokens: 300, temperature: 0, timeoutMs: 45000 });
+    return `DeepInfra chạy tốt. Model ${res.model} trả lời: “${res.text.slice(0, 40)}”.`;
+  },
+  tavily: () => testSearch({ tavily: true }, 'Tavily'),
+  gemini: () => testSearch({ gemini: true }, 'Google'),
+  navitime: async () => {
+    const date = addDays(today(), 1);
+    const [option] = await passOptions({ from: TEST_TRIP.from, to: TEST_TRIP.exit, date });
+    const r = await findRoutes({ from: TEST_TRIP.from, to: TEST_TRIP.to, date, time: '10:00', pass: option?.links || [] });
+    const best = r.routes[0];
+    if (!best) throw new Error('NAVITIME nhận key nhưng không trả về đường đi nào.');
+    return r.passApplied ? `NAVITIME tính được vé tháng: còn trả ¥${best.pay} thay vì ¥${best.total}.`
+      : `NAVITIME trả giá thật (¥${best.total}) nhưng gói này không trừ vé tháng. App sẽ tự ghép giá từ ga trên vé.`;
+  },
+  turso: async () => {
+    if (!(await syncNow())) throw new Error(syncState().error || 'Chưa đồng bộ được với Turso.');
+    return 'Turso chạy tốt, mọi thứ đã được lưu.';
+  },
+}[service]());
+
+async function testSearch(cfg, name) {
+  const r = await searchWeb(cfg, { question: 'Search the web: what seasonal events are on in Kyoto now? One sentence.', queries: ['京都 今 見頃 イベント'] });
+  return `${name} chạy tốt, tìm được ${r.sources.length} nguồn.`;
+}
+
+function loginSection(s) {
+  if (s.login) {
+    return html`<section class="stack">
+      <div class="section-head"><h2>Đăng nhập</h2><span class="tag hot">đã đăng nhập</span></div>
+      <div class="btn-row"><button type="button" class="btn" data-act="logout">Đăng xuất khỏi máy này</button></div>
+    </section>`;
+  }
+  return html`<section class="plate pad stack">
+    <div class="section-head"><h2>Đăng nhập</h2><span class="tag">chưa đăng nhập</span></div>
+    ${s.password === 'missing' ? html`<p class="notice">Vercel chưa có biến APP_PASSWORD. Làm theo ba bước ở phần Key trên Vercel bên dưới.</p>`
+      : s.password === 'short' ? html`<p class="notice">APP_PASSWORD trên Vercel quá ngắn, cần ít nhất 12 ký tự.</p>` : ''}
+    <form class="form" data-submit="login" novalidate>
+      ${field({ name: 'password', label: 'Mật khẩu của app', type: 'password', full: true, autocomplete: 'current-password', hint: 'Là giá trị bạn đặt cho APP_PASSWORD trên Vercel. Mỗi máy nhập một lần, dùng được sáu tháng.' })}
+      <div class="btn-row"><button type="submit" class="btn btn-primary">Đăng nhập</button></div>
+    </form>
+  </section>`;
+}
+
+function servicesSection(s) {
+  const old = oldKeys();
+  return html`<section class="stack">
+    <div class="section-head"><h2>Key trên Vercel</h2></div>
+    <p class="lede small">Key nằm trong biến môi trường trên Vercel, không lưu trên máy này và không gửi về trình duyệt.</p>
+    <ul class="list">${SERVICE_ROWS.map(([id, name, what, url]) => html`<li class="row">
+      <span class="row-main"><span class="row-title">${name}</span><span class="row-meta">${what}${s.login && !s.has?.[id] ? html`. <a href="${url}" target="_blank" rel="noopener noreferrer">Lấy key</a>` : ''}</span><span class="row-meta"><code>${ENV[id].join(', ')}</code></span></span>
+      <span class="row-end">${!s.login ? '' : s.has?.[id] ? html`<button type="button" class="btn btn-sm" data-act="test" data-id="${id}">Thử</button>` : html`<span class="tag">chưa có</span>`}</span>
+    </li>`)}</ul>
+    ${old.length ? html`<div class="notice stack"><p>Máy này còn giữ ${old.length} key của bản cũ: ${old.map((k) => k.name).join(', ')}. App không dùng các key này nữa. Khi Vercel có key nào, app tự xoá key đó khỏi máy.</p>
+      <div class="btn-row"><button type="button" class="btn btn-sm" data-act="old-copy">Chép để dán vào Vercel</button><button type="button" class="btn btn-sm" data-act="old-drop">Xoá khỏi máy</button></div></div>` : ''}
+    <details class="group"${s.password === 'missing' || !s.login ? html` open` : ''}>
+      <summary>Cách thêm key trên Vercel</summary>
+      <ol class="guide-steps">
+        <li>Mở <a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables&title=Go+to+Environment+Variables" target="_blank" rel="noopener noreferrer">trang Environment Variables</a> trên Vercel và chọn dự án của app.</li>
+        <li>Thêm <code>APP_PASSWORD</code>, là mật khẩu tự đặt từ 12 ký tự trở lên, rồi thêm các biến có tên như trên. Chọn môi trường Production.</li>
+        <li>Vào Deployments, mở bản mới nhất và chọn Redeploy. Sau đó quay lại đây, đăng nhập.</li>
+      </ol>
+      <div class="btn-row"><button type="button" class="btn btn-sm" data-act="recheck">Kiểm tra lại</button></div>
+    </details>
+  </section>`;
+}
 
 const THEMES = [['auto', 'Theo thiết bị'], ['light', 'Sáng'], ['dark', 'Tối']];
 
@@ -22,73 +99,28 @@ export function view() {
   const theme = store.getMeta('theme', 'auto');
   const home = store.getMeta('home', null);
   const saved = store.getMeta('ai', {}) || {};
-  const cfg = aiConfig(saved);
-  const ready = aiReady(cfg);
-  const web = searchReady(searchConfig(saved));
+  const s = server();
 
   return {
     title: 'Cài đặt',
     tab: 'home',
     back: '#/home',
     body: html`<div class="stack-lg">
+      ${loginSection(s)}
+      ${servicesSection(s)}
+
       <section class="stack">
-        <div class="section-head"><h2>AI (DeepInfra)</h2><span class="tag${ready ? ' hot' : ''}">${ready ? 'đã bật' : 'chưa bật'}</span></div>
-        <p class="lede small">Nhập API key của bạn để dùng: đọc goshuin và món ăn từ ảnh, tự điền thông tin địa điểm, lên tour, viết nhật ký, tổng kết và trợ lý làm theo lệnh.
-          Lấy key ở trang API Keys trong bảng điều khiển DeepInfra.</p>
+        <div class="section-head"><h2>Model AI</h2></div>
         <form class="form" data-submit="ai-save" novalidate>
-          ${field({ name: 'apiKey', label: 'API key', type: 'password', value: saved.apiKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off' })}
           ${field({ name: 'textModel', label: 'Model văn bản', value: saved.textModel || '', full: true, placeholder: AI_DEFAULTS.textModel, hint: 'Để trống để dùng model mặc định.' })}
           ${field({ name: 'visionModel', label: 'Model đọc ảnh', value: saved.visionModel || '', full: true, placeholder: AI_DEFAULTS.visionModel, hint: 'Cần là model nhận được ảnh (vision).' })}
           ${field({ name: 'speechModel', label: 'Model chuyển giọng nói thành chữ', value: saved.speechModel || '', full: true, placeholder: AI_DEFAULTS.speechModel, hint: 'Dùng cho “Kể bằng giọng nói” khi viết nhật ký.' })}
-          <details class="group">
-            <summary>Nâng cao</summary>
-            <div class="form">
-              ${field({ name: 'baseUrl', label: 'Địa chỉ API', type: 'url', value: saved.baseUrl || '', full: true, placeholder: AI_DEFAULTS.baseUrl, hint: 'Mọi dịch vụ tương thích OpenAI đều dùng được. Đổi sang proxy của bạn nếu trình duyệt bị chặn gọi trực tiếp.' })}
-            </div>
-          </details>
           <div data-models class="full"></div>
           <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu</button>
-            <button type="button" class="btn" data-act="ai-test">Kiểm tra kết nối</button>
-            <button type="button" class="btn" data-act="ai-models">Xem danh sách model</button>
+            <button type="submit" class="btn btn-primary">Lưu model</button>
+            ${has('ai') ? html`<button type="button" class="btn" data-act="ai-models">Xem danh sách model</button>` : ''}
           </div>
-          <p class="hint">Key chỉ lưu trong trình duyệt của máy này, không nằm trong bản sao lưu và không được gửi đi đâu ngoài nhà cung cấp AI. ${AI_PRIVACY}
-            Model có trên DeepInfra thay đổi theo thời gian: nếu model mặc định báo lỗi, hãy bấm “Xem danh sách model” và chọn model khác.</p>
-        </form>
-      </section>
-
-      <section class="stack">
-        <div class="section-head"><h2>Tìm web</h2><span class="tag${web ? ' hot' : ''}">${web ? 'đã bật' : 'chưa bật'}</span></div>
-        <p class="lede small">Để app tra được thông tin mới khi lên tour và gợi ý nơi gần đó. Dùng Tavily là đủ: có 1.000 lượt miễn phí mỗi tháng, không cần thẻ.
-          <a href="https://app.tavily.com" target="_blank" rel="noopener noreferrer">Lấy key ở Tavily</a></p>
-        <form class="form" data-submit="search-save" novalidate>
-          ${field({ name: 'tavilyKey', label: 'API key Tavily', type: 'password', value: saved.tavilyKey || '', full: true, placeholder: 'tvly-…', autocomplete: 'off' })}
-          <details class="group"${saved.searchKey ? html` open` : ''}>
-            <summary>Dùng Google (Gemini)</summary>
-            <div class="form">
-              ${field({ name: 'searchKey', label: 'API key Gemini', type: 'password', value: saved.searchKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off', hint: 'Lấy ở Google AI Studio. Google có thể yêu cầu bật thanh toán. Có cả hai key thì app dùng Google trước, không được thì chuyển sang Tavily.' })}
-              ${field({ name: 'searchModel', label: 'Model tìm kiếm', value: saved.searchModel || '', full: true, placeholder: SEARCH_MODELS.join(' hoặc '), hint: 'Để trống thì app tự thử lần lượt.' })}
-            </div>
-          </details>
-          <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu key tìm web</button>
-            <button type="button" class="btn" data-act="search-test">Thử tìm web</button>
-          </div>
-          <p class="hint">Key chỉ lưu trên máy này và chỉ gửi tới Tavily hoặc Google. Nếu trình duyệt không cho gọi thẳng Tavily, yêu cầu đi qua máy chủ của chính app này, không lưu lại gì. Câu hỏi gửi đi gồm nơi đi, nơi đến, ngày và sở thích bạn nhập.</p>
-        </form>
-      </section>
-
-      <section class="stack">
-        <div class="section-head"><h2>Giá vé tàu (NAVITIME)</h2><span class="tag${saved.navitimeKey ? ' hot' : ''}">${saved.navitimeKey ? 'đã bật' : 'chưa bật'}</span></div>
-        <p class="lede small">NAVITIME tính giá vé thật và trừ được vé tháng, chính xác hơn để AI đọc giá trên web. Đăng ký gói miễn phí của NAVITIME Route(totalnavi) trên RapidAPI rồi dán key vào đây.
-          <a href="https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi" target="_blank" rel="noopener noreferrer">Mở trang đăng ký</a></p>
-        <form class="form" data-submit="fare-save" novalidate>
-          ${field({ name: 'navitimeKey', label: 'Key RapidAPI', type: 'password', value: saved.navitimeKey || '', full: true, placeholder: 'Dán key vào đây', autocomplete: 'off' })}
-          <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu key NAVITIME</button>
-            <button type="button" class="btn" data-act="fare-test">Thử tính vé tháng</button>
-          </div>
-          <p class="hint">Key chỉ lưu trên máy này. Mỗi lần tra giá dùng một đến ba lượt. Nút thử dùng hai lượt, đi từ Kita-senju tới Shibuya với vé tháng tới Omotesando.</p>
+          <p class="hint">${AI_PRIVACY} Model trên DeepInfra thay đổi theo thời gian: nếu model mặc định báo lỗi thì chọn model khác.</p>
         </form>
       </section>
 
@@ -134,73 +166,45 @@ export function view() {
         toast('Đã lưu điểm xuất phát.');
       },
       'home-clear': () => store.setMeta('home', null),
+      login: (form) => {
+        const { password } = readForm(form);
+        if (!password) return formError(form, 'Nhập mật khẩu.');
+        return busy(form.querySelector('[type=submit]'), async () => {
+          try {
+            await login(password);
+          } catch (err) {
+            formError(form, err.message);
+            return;
+          }
+          form.dataset.dirty = '';
+          toast(server().has.turso ? 'Đã đăng nhập. App bắt đầu lưu lên Turso.' : 'Đã đăng nhập.');
+        });
+      },
+      logout: async () => {
+        if (await confirmDialog('Đăng xuất khỏi máy này? Ghi chép trên máy vẫn còn, nhưng AI, tra giá và đồng bộ Turso sẽ tắt cho tới khi đăng nhập lại.', { ok: 'Đăng xuất' })) await logout();
+      },
+      recheck: (el) => busy(el, async () => {
+        await refreshServer();
+        toast(server().password === 'ok' ? 'Vercel đã có mật khẩu của app.' : 'Vercel chưa có APP_PASSWORD hợp lệ. Nhớ Redeploy sau khi thêm.');
+      }),
+      test: (el) => busy(el, async () => toast(await ask(el.dataset.id), { ms: 9000 })),
+      'old-copy': async () => {
+        await navigator.clipboard.writeText(oldKeys().map((k) => `${k.name}=${k.value}`).join('\n'));
+        toast('Đã chép, mỗi dòng là một biến dạng TÊN=giá trị.', { ms: 8000 });
+      },
+      'old-drop': async () => {
+        if (await confirmDialog('Xoá các key cũ khỏi máy này? Hãy chắc là bạn đã đưa chúng lên Vercel hoặc lưu ở nơi khác.', { ok: 'Xoá', danger: true })) await dropOldKeys();
+      },
       'ai-save': async (form) => {
         const f = readForm(form);
-        if (f.baseUrl && !/^https:\/\//i.test(f.baseUrl)) {
-          formError(form, 'Địa chỉ API phải bắt đầu bằng https://');
-          return;
-        }
-        await store.setMeta('ai', { ...store.getMeta('ai', {}), apiKey: f.apiKey, baseUrl: f.baseUrl.replace(/\/+$/, ''), textModel: f.textModel, visionModel: f.visionModel, speechModel: f.speechModel });
-        toast(f.apiKey ? 'Đã lưu cài đặt AI.' : 'Đã lưu. AI đang tắt vì chưa có API key.');
-      },
-      'search-save': async (form) => {
-        const f = readForm(form);
-        await store.setMeta('ai', { ...store.getMeta('ai', {}), tavilyKey: f.tavilyKey, searchKey: f.searchKey, searchModel: f.searchModel });
-        toast(f.tavilyKey || f.searchKey ? 'Đã lưu key tìm web.' : 'Đã lưu. Tìm web đang tắt vì chưa có key.');
-      },
-      'search-test': async (el) => {
-        const form = el.closest('form');
-        const cfg2 = searchConfig(readForm(form));
-        if (!searchReady(cfg2)) {
-          formError(form, 'Nhập key Tavily hoặc Gemini trước khi thử.');
-          return;
-        }
-        await busy(el, async () => {
-          const r = await searchWeb(cfg2, { question: 'Search the web: what seasonal events are on in Kyoto now? One sentence.', queries: ['京都 今 見頃 イベント'] });
-          toast(r.sources.length ? `Tìm web được, có ${r.sources.length} nguồn. Nhớ bấm Lưu.` : 'Key dùng được nhưng lần thử này không có nguồn. Nhớ bấm Lưu.', { ms: 6000 });
-        });
-      },
-      'fare-save': async (form) => {
-        const { navitimeKey } = readForm(form);
-        await store.setMeta('ai', { ...store.getMeta('ai', {}), navitimeKey });
-        toast(navitimeKey ? 'Đã lưu key NAVITIME.' : 'Đã lưu. Tra giá NAVITIME đang tắt vì chưa có key.');
-      },
-      'fare-test': async (el) => {
-        const form = el.closest('form');
-        const { navitimeKey } = readForm(form);
-        if (!navitimeKey) {
-          formError(form, 'Nhập key RapidAPI trước khi thử.');
-          return;
-        }
-        await busy(el, async () => {
-          const date = addDays(today(), 1);
-          const [option] = await passOptions(navitimeKey, { from: TEST_TRIP.from, to: TEST_TRIP.exit, date });
-          const r = await findRoutes(navitimeKey, { from: TEST_TRIP.from, to: TEST_TRIP.to, date, time: '10:00', pass: option?.links || [] });
-          const best = r.routes[0];
-          if (!best) throw new Error('Key dùng được nhưng NAVITIME không trả về đường đi nào.');
-          toast(r.passApplied ? `NAVITIME tính được vé tháng: còn trả ¥${best.pay} thay vì ¥${best.total}. Nhớ bấm Lưu.`
-            : `NAVITIME trả giá thật (¥${best.total}) nhưng gói này không trừ vé tháng. App sẽ tự ghép giá từ ga trên vé. Nhớ bấm Lưu.`, { ms: 9000 });
-        });
-      },
-      'ai-test': async (el) => {
-        const form = el.closest('form');
-        const f = readForm(form);
-        const test = aiConfig(f);
-        if (!aiReady(test)) {
-          formError(form, 'Nhập API key trước khi kiểm tra.');
-          return;
-        }
-        await busy(el, async () => {
-          const res = await chat(test, { messages: [{ role: 'user', content: 'Trả lời đúng một từ: OK' }], maxTokens: 300, temperature: 0, timeoutMs: 45000 });
-          toast(`Kết nối tốt. Model ${res.model} trả lời: “${res.text.slice(0, 40)}”. Nhớ bấm Lưu.`, { ms: 6000 });
-        });
+        await store.setMeta('ai', { ...store.getMeta('ai', {}), textModel: f.textModel, visionModel: f.visionModel, speechModel: f.speechModel });
+        toast('Đã lưu model AI.');
       },
       'ai-models': async (el) => {
         const form = el.closest('form');
         const box = $('[data-models]', form);
-        const test = aiConfig(readForm(form));
         await busy(el, async () => {
-          const models = await listModels(test);
+          const models = await listModels();
           const price = (m) => (m.priceIn != null ? ` ($${m.priceIn}/$${m.priceOut ?? '?'} mỗi 1M token)` : '');
           box.innerHTML = html`<div class="stack">
             <div class="field"><label class="label" for="pick-text">Chọn model văn bản (${models.length} model)</label>
@@ -215,7 +219,7 @@ export function view() {
         const form = el.closest('form');
         form.elements[el.dataset.target].value = el.value;
         form.dataset.dirty = '1';
-        toast('Đã điền model. Bấm Lưu để áp dụng.');
+        toast('Đã điền model. Bấm “Lưu model” để áp dụng.');
       },
     },
   };

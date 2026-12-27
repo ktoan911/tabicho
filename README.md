@@ -2,17 +2,15 @@
 
 Sổ tay du lịch Nhật Bản cá nhân: ghi lại nơi đã đến kèm ảnh và goshuin, nhờ AI lên tour, tìm thứ tự đi và cách đi tàu rẻ nhất, viết nhật ký, tổng kết từng tháng và từng năm.
 
-Ứng dụng chạy trong trình duyệt (PWA) và dùng được khi mất mạng. Ghi chép và ảnh lưu trên thiết bị, và trên database [Turso](https://turso.tech) của riêng bạn nếu bạn nối vào.
+Ứng dụng chạy trong trình duyệt (PWA) và dùng được khi mất mạng. Ghi chép và ảnh lưu trên thiết bị, và trên database [Turso](https://turso.tech) của riêng bạn nếu bạn bật.
 
 ## Dùng thử
 
-1. Vào **Settings → Pages** của repo này, chọn **Deploy from a branch**, nhánh `main`, thư mục `/ (root)`, rồi lưu.
-2. Sau khoảng một phút, mở `https://<tên-tài-khoản>.github.io/tabicho/`.
-3. Trên điện thoại: mở bằng Safari (iOS) hoặc Chrome (Android) rồi chọn **Thêm vào màn hình chính** để dùng như một ứng dụng và dùng được khi không có mạng.
+1. Đưa repo này lên [Vercel](https://vercel.com/new), không cần cấu hình build.
+2. Thêm các biến môi trường ở mục dưới rồi **Redeploy**.
+3. Trên điện thoại: mở bằng Safari (iOS) hoặc Chrome (Android), chọn **Thêm vào màn hình chính**, rồi vào **Cài đặt** đăng nhập.
 
-GitHub Pages miễn phí chỉ áp dụng cho repo công khai. Repo công khai không làm lộ dữ liệu của bạn: mã nguồn không chứa dữ liệu cá nhân nào.
-
-Đưa lên Vercel thì có thêm hai hàm trung gian trong `api/`, dùng khi trình duyệt không cho gọi thẳng Tavily hoặc Turso. Hai hàm này chỉ chuyển tiếp yêu cầu của chính trang đó, không lưu và không ghi nhật ký.
+Chạy trên GitHub Pages hoặc máy chủ tĩnh cũng được, nhưng AI, tìm web, giá NAVITIME và Turso sẽ tắt vì chúng cần các hàm trong `api/`.
 
 Chạy trên máy tính:
 
@@ -37,30 +35,35 @@ Lần đầu mở, bấm **Xem thử với dữ liệu mẫu** để xem ứng d
 
 Nút dấu hỏi ở mỗi màn hình mở cách dùng của mục đó.
 
-## Các key cần nhập
+## Biến môi trường trên Vercel
 
-Tất cả nhập trong **Cài đặt**, chỉ lưu trên thiết bị, không nằm trong repo, không nằm trong tệp sao lưu và không được đưa lên Turso.
+Mọi key nằm trong **Environment Variables** của dự án trên Vercel. Trình duyệt không lưu và không bao giờ nhận được key; nó chỉ gọi các hàm trong `api/`, và các hàm đó đòi đăng nhập.
 
-1. **DeepInfra** (cần có để dùng AI): lấy ở bảng điều khiển [DeepInfra](https://deepinfra.com). Model mặc định `Qwen/Qwen4-35B-A3B`, đổi được.
-2. **Tavily** (để tìm web): lấy ở [Tavily](https://app.tavily.com), có 1.000 lượt miễn phí mỗi tháng. DeepInfra không tìm web được nên cần thêm key này. Dùng key **Gemini** để tìm Google cũng được; có cả hai thì ứng dụng dùng Google trước.
-3. **NAVITIME** (để có giá vé tàu thật, trừ được vé tháng): đăng ký [NAVITIME Route(totalnavi)](https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi) trên RapidAPI.
+| Tên | Dùng để |
+| --- | --- |
+| `APP_PASSWORD` | Bắt buộc. Mật khẩu tự đặt để vào app, ít nhất 12 ký tự. Đổi mật khẩu thì mọi thiết bị phải đăng nhập lại. |
+| `DEEPINFRA_API_KEY` | AI. Lấy ở [DeepInfra](https://deepinfra.com). Model mặc định `Qwen/Qwen4-35B-A3B`, đổi được trong Cài đặt. |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Lưu ghi chép và ảnh. Địa chỉ dạng `libsql://…` và token đọc ghi của một database [Turso](https://app.turso.tech) riêng cho ứng dụng này. |
+| `TAVILY_API_KEY` | Tìm web, có 1.000 lượt miễn phí mỗi tháng. Lấy ở [Tavily](https://app.tavily.com). |
+| `NAVITIME_RAPIDAPI_KEY` | Giá vé tàu thật, trừ được vé tháng. Đăng ký [NAVITIME Route(totalnavi)](https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi) trên RapidAPI. |
+| `GEMINI_API_KEY` | Không bắt buộc. Tìm Google; có cả Tavily thì ứng dụng dùng Google trước. |
 
-Thiếu key nào thì phần đó tắt, các phần còn lại vẫn chạy.
+Thiếu biến nào thì phần đó tắt, các phần còn lại vẫn chạy. Thêm hoặc sửa biến xong phải **Redeploy** mới có hiệu lực.
 
 Khi bạn bấm một nút AI hoặc nhắn trợ lý, nội dung liên quan (ảnh, đoạn ghi âm, bản tóm tắt dữ liệu) được gửi tới DeepInfra; câu hỏi tìm kiếm được gửi tới Tavily hoặc Google; ga đi, ga đến và đoạn vé tháng được gửi tới NAVITIME.
 
 ## Dữ liệu của bạn
 
-- **Nối Turso**: tạo một database, vào **Cài đặt → Dữ liệu**, dán địa chỉ `libsql://…` và token. Từ đó mọi ghi chép và ảnh tự lên Turso, và các thiết bị nối cùng database có dữ liệu giống nhau. Hai nơi cùng sửa một mục thì bản sửa sau thắng.
+- **Turso**: có hai biến của Turso và đã đăng nhập thì mọi ghi chép và ảnh tự lên Turso, và các thiết bị đăng nhập cùng app có dữ liệu giống nhau. Hai nơi cùng sửa một mục thì bản sửa sau thắng.
 - Thiết bị luôn giữ một bản trong IndexedDB để mở nhanh và dùng khi mất mạng; thay đổi lúc mất mạng được gửi đi khi có mạng lại.
-- Ứng dụng tạo ba bảng `tabicho_records`, `tabicho_photos`, `tabicho_state`. Token có quyền đọc ghi database nên hãy tạo riêng một database cho ứng dụng này.
-- Chưa nối Turso thì xoá dữ liệu trình duyệt, gỡ ứng dụng khỏi màn hình chính, hoặc (trên iOS) lâu ngày không mở có thể làm mất dữ liệu. Hãy vào **Cài đặt → Dữ liệu** bấm **Tạo bản sao lưu** định kỳ: ứng dụng xuất một tệp ZIP gồm toàn bộ dữ liệu và ảnh, khôi phục được trên máy khác.
+- Ứng dụng tạo ba bảng `tabicho_records`, `tabicho_photos`, `tabicho_state`.
+- Chưa bật Turso thì xoá dữ liệu trình duyệt, gỡ ứng dụng khỏi màn hình chính, hoặc (trên iOS) lâu ngày không mở có thể làm mất dữ liệu. Hãy vào **Cài đặt → Dữ liệu** bấm **Tạo bản sao lưu** định kỳ: ứng dụng xuất một tệp ZIP gồm toàn bộ dữ liệu và ảnh, khôi phục được trên máy khác.
 - Xuất được CSV để mở bằng Excel.
 - Ghi chép tạo từ các mục đã bỏ (omikuji, omamori, sổ goshuincho, hành hương, mục tiêu…) không còn màn hình riêng nhưng vẫn được giữ và vẫn nằm trong bản sao lưu.
 
 ## Giới hạn nên biết
 
-- **Giá vé tàu**: có key NAVITIME thì là giá thật. Không có thì giá do AI đọc từ kết quả tìm web, hoặc ước tính theo quãng đường; hãy đối chiếu bằng nút mở Yahoo!乗換案内.
+- **Giá vé tàu**: bật NAVITIME thì là giá thật. Không có thì giá do AI đọc từ kết quả tìm web, hoặc ước tính theo quãng đường; hãy đối chiếu bằng nút mở Yahoo!乗換案内.
 - **Thời gian di chuyển** trong Thứ tự đi là ước tính theo đường chim bay. Nút Google Maps cho ra chỉ đường thật.
 - **Dự báo thời tiết** có cho 16 ngày tới. Xa hơn thì ứng dụng cho xem thời tiết cùng dịp ba năm trước.
 - Giờ mở cửa, giờ tàu trong tour do AI xếp cần kiểm tra lại trước khi đi.
@@ -74,7 +77,7 @@ Không có bước build và không có thư viện phải cài: HTML, CSS và E
 
 ```bash
 npm test                 # unit test (node --test)
-node tests/e2e/run.mjs   # 37 bước kiểm thử trên trình duyệt, cần Playwright và Chrome
+node tests/e2e/run.mjs   # 38 bước kiểm thử trên trình duyệt, cần Playwright và Chrome
 npm run stamp            # cập nhật danh sách tệp offline trong sw.js
 ```
 
@@ -86,7 +89,8 @@ css/app.css           toàn bộ giao diện
 src/main.js           điều hướng
 src/store.js, db.js   lưu trữ trên thiết bị (IndexedDB)
 src/sync.js           đồng bộ với Turso
-api/                  hàm trung gian trên Vercel
+api/                  hàm trên Vercel: đăng nhập, giữ key và gọi các dịch vụ
+src/server.js         trạng thái đăng nhập, dịch vụ nào đã có key
 src/lib/              logic thuần, có unit test
 src/ui/               các màn hình
 src/data/             47 tỉnh

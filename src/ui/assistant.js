@@ -9,6 +9,7 @@ import { sortByDistance, hasPos } from '../lib/geo.js';
 import { importImage, toDataUrl } from '../lib/image.js';
 import * as store from '../store.js';
 import { rerender, toast, confirmDialog, reportError, busy } from './core.js';
+import { whyNot } from '../server.js';
 import { aiCfg, aiOn, AI_PRIVACY } from './ai-ui.js';
 import { runTool, TOOL_STATUS, searchOn, sourcesBlock, locatePlaces } from './tools.js';
 import { optimizePlan } from './planner.js';
@@ -233,7 +234,7 @@ export function view() {
   const body = !ready ? html`<div class="stack">
       <div class="empty">
         <p class="empty-title">Trợ lý AI chưa được bật</p>
-        <p>Nhập API key DeepInfra của bạn trong Cài đặt. Key chỉ lưu trên máy này.</p>
+        <p>${whyNot('ai')} Mở Cài đặt để xem cách bật.</p>
         <a class="btn btn-primary" href="#/settings">${icon('gear', 18)}<span>Mở Cài đặt</span></a>
       </div>
     </div>` : html`<div class="stack ai-screen">
@@ -245,7 +246,7 @@ export function view() {
         <p class="lede">Ra lệnh hoặc hỏi. Trợ lý đọc được mọi ghi chép của bạn và làm giúp: ghi nơi đã đến, goshuin, nhật ký, món ăn, chi tiêu, lên tour, sắp thứ tự đi, tra giá vé và thời tiết.</p>
         <label class="ai-drop">${icon('camera', 24)}<span><strong>Gửi ảnh goshuin</strong><small>Chọn nhiều ảnh cùng lúc, trợ lý đọc tên chùa, ngày rồi tự thêm vào sổ.</small></span><input type="file" accept="image/*" multiple class="sr" data-change="attach"></label>
         <div class="starters">${ASSISTANT_STARTERS.map((s) => html`<button type="button" class="btn" data-act="starter">${s}</button>`)}</div>
-        <p class="ai-note">${AI_PRIVACY} ${searchOn() ? 'Khi cần, trợ lý tìm trên web bằng key của bạn.' : 'Chưa có key tìm web nên trợ lý chưa tra trên web được, có thể sai về giờ mở cửa hay giá vé.'}</p>
+        <p class="ai-note">${AI_PRIVACY} ${searchOn() ? 'Khi cần, trợ lý tìm trên web.' : 'Chưa bật tìm web nên trợ lý chưa tra trên web được, có thể sai về giờ mở cửa hay giá vé.'}</p>
       </div>`}
       <form class="chat-input" data-submit="send">
         ${queue.length && !pending ? html`<div class="ai-queue">${queue.map((n) => html`<span class="ai-thumb"><img src="${photos.get(n).url}" alt="Ảnh ${n}"><button type="button" data-act="unattach" data-n="${n}" aria-label="Bỏ ảnh ${n}">${icon('x', 14)}</button></span>`)}</div>` : ''}

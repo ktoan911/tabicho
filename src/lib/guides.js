@@ -48,7 +48,7 @@ export const GUIDES = {
     title: 'Đi tiếp gần đó',
     what: 'Tìm nơi chưa đi quanh một điểm, từ danh sách của bạn hoặc từ web.',
     steps: ['Chọn tâm: “Vị trí hiện tại” hoặc “Quanh một địa điểm”.', 'Chọn bán kính.', 'Bấm nút “Đi” bên cạnh nơi muốn ghé để đưa vào thứ tự đi.', 'Muốn tìm nơi chưa có trong sổ thì bấm “Tìm web và nhờ AI gợi ý”.'],
-    tips: ['Chưa có key tìm web thì nút cuối là “Nhờ AI gợi ý”, không tìm web.'],
+    tips: ['Chưa bật tìm web thì nút cuối là “Nhờ AI gợi ý”, không tìm web.'],
     see: ['planner', 'settings'],
   },
   trips: {
@@ -74,7 +74,7 @@ export const GUIDES = {
     title: 'Gợi ý tour',
     what: 'AI lên lịch từng ngày cho chuyến một đến bảy ngày, dựa vào kết quả tìm web và thời tiết.',
     steps: ['Chọn ngày đi, số ngày, nơi xuất phát. Nơi đến bỏ trống thì AI chọn.', 'Ghi điều bạn thích và ngân sách.', 'Bấm “Lên tour” rồi chờ, thường mất một hai phút.', 'Ưng thì bấm “Lưu thành chuyến đi”.'],
-    tips: ['Muốn tìm web thật thì nhập key Tavily hoặc Gemini trong Cài đặt.', 'Giờ tàu và giờ mở cửa là ước lượng, hãy kiểm tra lại trước khi đi.'],
+    tips: ['Muốn tìm web thật thì thêm key Tavily hoặc Gemini trên Vercel.', 'Giờ tàu và giờ mở cửa là ước lượng, hãy kiểm tra lại trước khi đi.'],
     see: ['trips', 'weather', 'settings'],
   },
   planner: {
@@ -87,8 +87,8 @@ export const GUIDES = {
   rail: {
     title: 'Tàu và vé tháng',
     what: 'Tra giá vé tàu và tìm cách đi trùng đoạn vé tháng để trả ít tiền nhất.',
-    steps: ['Vào Cài đặt nhập key NAVITIME để có giá thật.', 'Bấm “Khai báo vé tháng”, nhập ga đầu và ga cuối.', 'Bấm “Chọn đúng tuyến trên vé”, app tự ghi tuyến và các ga.', 'Nhập nơi đi, nơi đến rồi bấm “Tìm cách đi rẻ nhất”.'],
-    tips: ['Chưa có key NAVITIME thì giá do AI đọc từ kết quả tìm web nên có thể sai. Bấm “Xem giá trên Yahoo!乗換案内” để đối chiếu.', 'Bấm “Ghi vào chuyến đi” để đưa cách đi vào lịch trình.'],
+    steps: ['Thêm key NAVITIME trên Vercel để có giá thật.', 'Bấm “Khai báo vé tháng”, nhập ga đầu và ga cuối.', 'Bấm “Chọn đúng tuyến trên vé”, app tự ghi tuyến và các ga.', 'Nhập nơi đi, nơi đến rồi bấm “Tìm cách đi rẻ nhất”.'],
+    tips: ['Chưa bật NAVITIME thì giá do AI đọc từ kết quả tìm web nên có thể sai. Bấm “Xem giá trên Yahoo!乗換案内” để đối chiếu.', 'Bấm “Ghi vào chuyến đi” để đưa cách đi vào lịch trình.'],
     see: ['planner', 'trips', 'settings'],
   },
   weather: {
@@ -123,26 +123,26 @@ export const GUIDES = {
     title: 'Hỏi AI',
     what: 'Ra lệnh bằng lời thường hoặc gửi ảnh, trợ lý đọc dữ liệu của bạn và tự làm giúp.',
     steps: [
-      'Lần đầu dùng, vào Cài đặt nhập key DeepInfra.',
+      'Lần đầu dùng, vào Cài đặt đăng nhập.',
       'Gõ yêu cầu, ví dụ ghi nơi đã đến, lên tour, sắp thứ tự đi, viết nhật ký.',
       'Bấm hình máy ảnh để gửi một hoặc nhiều ảnh goshuin, rồi gõ “thêm các chùa này”.',
       'Xem danh sách việc trợ lý đã làm. Sai thì bấm “Hoàn tác”.',
     ],
-    tips: ['Muốn trợ lý tìm web thì nhập thêm key Tavily hoặc Gemini.', 'Trợ lý có thể đọc sai chữ trong ảnh, nên xem lại tên chùa và ngày.'],
+    tips: ['Muốn trợ lý tìm web thì thêm key Tavily hoặc Gemini trên Vercel.', 'Trợ lý có thể đọc sai chữ trong ảnh, nên xem lại tên chùa và ngày.'],
     see: ['settings', 'home'],
   },
   settings: {
     title: 'Cài đặt',
-    what: 'Bật AI, tìm web và giá vé thật, đặt vị trí nhà, đổi giao diện, nối Turso.',
-    steps: ['Dán key DeepInfra, bấm “Kiểm tra kết nối” rồi “Lưu”.', 'Dán key Tavily hoặc Gemini, bấm “Thử tìm web” rồi “Lưu key tìm web”.', 'Dán key RapidAPI, bấm “Thử tính vé tháng” rồi “Lưu key NAVITIME”.', 'Đặt vị trí nhà để app tính khoảng cách và thứ tự đi từ nhà.'],
-    tips: ['Key chỉ lưu trên máy này, không nằm trong tệp sao lưu và không lên Turso.'],
+    what: 'Đăng nhập, xem dịch vụ nào đã có key, đặt vị trí nhà, đổi giao diện.',
+    steps: ['Làm theo “Cách thêm key trên Vercel” để đặt mật khẩu và các key.', 'Nhập mật khẩu rồi bấm “Đăng nhập”.', 'Bấm “Thử” ở từng dịch vụ để chắc là key dùng được.', 'Đặt vị trí nhà để app tính khoảng cách và thứ tự đi từ nhà.'],
+    tips: ['Key chỉ nằm trên Vercel, không lưu trên máy và không gửi về trình duyệt.'],
     see: ['ai', 'data'],
   },
   data: {
     title: 'Dữ liệu',
     what: 'Lưu mọi thứ trên Turso, sao lưu, khôi phục hoặc xoá dữ liệu của app.',
-    steps: ['Tạo một database ở Turso, dán địa chỉ và token rồi bấm “Nối và đồng bộ”.', 'Máy thứ hai: dán cùng địa chỉ và token là có đủ dữ liệu.', 'Muốn có thêm một bản riêng: bấm “Tạo bản sao lưu” và cất tệp ở nơi khác, như Drive hoặc iCloud.', 'Có tệp sao lưu thì bấm “Khôi phục từ tệp” để lấy lại dữ liệu.'],
-    tips: ['Chưa nối Turso thì dữ liệu chỉ nằm trong trình duyệt của máy này, xoá dữ liệu trình duyệt là mất.', 'Mất mạng vẫn dùng được, có mạng lại thì app tự gửi lên Turso.', 'Ghi chép từ các mục đã bỏ (omikuji, omamori, sổ goshuincho, hành hương…) vẫn nằm trong bản sao lưu.'],
+    steps: ['Có biến của Turso trên Vercel và đã đăng nhập thì mọi thứ tự lên Turso.', 'Máy thứ hai: đăng nhập là có đủ dữ liệu.', 'Muốn có thêm một bản riêng: bấm “Tạo bản sao lưu” và cất tệp ở nơi khác, như Drive hoặc iCloud.', 'Có tệp sao lưu thì bấm “Khôi phục từ tệp” để lấy lại dữ liệu.'],
+    tips: ['Chưa bật Turso thì dữ liệu chỉ nằm trong trình duyệt của máy này, xoá dữ liệu trình duyệt là mất.', 'Mất mạng vẫn dùng được, có mạng lại thì app tự gửi lên Turso.', 'Ghi chép từ các mục đã bỏ (omikuji, omamori, sổ goshuincho, hành hương…) vẫn nằm trong bản sao lưu.'],
     see: ['settings'],
   },
 };

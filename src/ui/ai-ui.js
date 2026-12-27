@@ -4,12 +4,13 @@ import { html, icon } from '../dom.js';
 import { aiConfig, aiReady, chat, chatJson } from '../lib/ai.js';
 import { toDataUrl } from '../lib/image.js';
 import * as store from '../store.js';
+import { has, whyNot } from '../server.js';
 import { toast } from './core.js';
 
-export const aiCfg = () => aiConfig(store.getMeta('ai', {}));
+export const aiCfg = () => aiConfig(store.getMeta('ai', {}), has('ai'));
 export const aiOn = () => aiReady(aiCfg());
 
-/** Nút gọi AI. Luôn hiện để người dùng biết có tính năng; chưa cài key thì bấm sẽ được chỉ đường. */
+/** Nút gọi AI. Luôn hiện để người dùng biết có tính năng; chưa bật thì bấm sẽ được chỉ đường. */
 export function aiButton(act, label, { cls = 'btn btn-sm', attrs = '' } = {}) {
   return html`<button type="button" class="${cls}" data-act="${act}" ${attrs}>${icon('spark', 18)}<span>${label}</span></button>`;
 }
@@ -17,7 +18,7 @@ export function aiButton(act, label, { cls = 'btn btn-sm', attrs = '' } = {}) {
 /** Trả về true nếu AI đã sẵn sàng; nếu chưa thì báo và mời mở Cài đặt. */
 export function needAi() {
   if (aiOn()) return true;
-  toast('Chưa cài AI. Nhập API key DeepInfra trong Cài đặt để dùng tính năng này.', {
+  toast(`Chưa bật AI. ${whyNot('ai')}`, {
     action: { label: 'Mở cài đặt', run: () => { location.hash = '#/settings'; } },
   });
   return false;
@@ -38,4 +39,4 @@ export async function photoDataUrl(photoId, maxSide = 1280) {
   return toDataUrl(rec.blob, maxSide, 0.8);
 }
 
-export const AI_PRIVACY = 'Khi dùng AI, nội dung liên quan (ảnh, tên, ghi chú) được gửi tới nhà cung cấp AI bằng API key của bạn.';
+export const AI_PRIVACY = 'Khi dùng AI, nội dung liên quan (ảnh, tên, ghi chú) được gửi tới DeepInfra qua máy chủ của app.';

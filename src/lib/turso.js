@@ -1,5 +1,7 @@
-// Gọi thẳng cơ sở dữ liệu Turso (libSQL) của người dùng qua HTTP, không cần thư viện.
+// Gọi cơ sở dữ liệu Turso (libSQL) qua api/turso.js, không cần thư viện. Địa chỉ và token nằm trong biến môi trường trên Vercel.
 // Giao thức: https://docs.turso.tech/sdk/http/reference
+
+import { apiFetch, gateError } from './api.js';
 
 export class TursoError extends Error {
   constructor(message, code) {
@@ -7,17 +9,6 @@ export class TursoError extends Error {
     this.name = 'TursoError';
     this.code = code;
   }
-}
-
-/** "libsql://ten-db.turso.io" hoặc địa chỉ https → gốc https; ném lỗi nếu không hợp lệ. */
-export function tursoBase(url) {
-  const raw = String(url || '').trim().replace(/^(libsql|wss?):\/\//i, 'https://');
-  let u = null;
-  try {
-    u = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
-  } catch { /* báo lỗi ở dưới */ }
-  if (!u || u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) throw new TursoError('Địa chỉ database không đúng. Địa chỉ có dạng libsql://ten-database.turso.io', 'url');
-  return u.origin;
 }
 
 function toBase64(bytes) {
@@ -42,43 +33,27 @@ const rowsOf = (r) => ({
   rows: (r?.rows || []).map((row) => Object.fromEntries(row.map((c, i) => [r.cols[i].name, decode(c)]))),
 });
 
-let useRelay = false; // trình duyệt đã từng chặn lời gọi thẳng trong phiên này
-
-/** Gọi thẳng Turso; trình duyệt chặn thì đi qua hàm trung gian cùng tên miền (api/turso.js). */
-async function send(base, init, fetchImpl) {
-  if (!useRelay) {
-    try {
-      return await fetchImpl(`${base}/v2/pipeline`, init);
-    } catch (err) {
-      if (init.signal.aborted || globalThis.navigator?.onLine === false) throw err;
-    }
-  }
-  const res = await fetchImpl('api/turso', { ...init, headers: { ...init.headers, 'X-Turso-Host': new URL(base).host } });
-  if ([400, 404, 405, 501, 502].includes(res.status)) throw new TypeError('relay unavailable');
-  useRelay = true;
-  return res;
-}
-
-async function pipeline(cfg, requests, { signal, fetchImpl = globalThis.fetch, timeoutMs = 60000 } = {}) {
+async function pipeline(requests, { signal, fetchImpl = apiFetch, timeoutMs = 60000 } = {}) {
   const stop = AbortSignal.timeout(timeoutMs);
   let res;
   let json = null;
   try {
-    res = await send(tursoBase(cfg.url), {
+    res = await fetchImpl('api/turso', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requests: [...requests, { type: 'close' }] }),
       signal: signal ? AbortSignal.any([signal, stop]) : stop,
-    }, fetchImpl);
+    });
     json = await res.json().catch(() => null);
-  } catch (err) {
-    if (err instanceof TursoError) throw err;
-    throw new TursoError('Không kết nối được tới Turso. Kiểm tra mạng và địa chỉ database.', 'network');
+  } catch {
+    throw new TursoError('Không kết nối được tới Turso. Kiểm tra mạng.', 'network');
   }
-  if (res.status === 401 || res.status === 403) throw new TursoError('Turso từ chối token. Tạo token mới có quyền đọc và ghi rồi dán lại.', 'auth');
-  if (res.status === 404) throw new TursoError('Không tìm thấy database này trên Turso. Kiểm tra lại địa chỉ.', 'url');
+  const gate = res.status === 404 ? null : gateError(res.status);
+  if (gate) throw new TursoError(gate.message, gate.code);
+  if (res.status === 401 || res.status === 403) throw new TursoError('Turso từ chối TURSO_AUTH_TOKEN. Tạo token mới có quyền đọc và ghi, sửa trên Vercel rồi Redeploy.', 'auth');
+  if (res.status === 404) throw new TursoError('Không tìm thấy database. Kiểm tra TURSO_DATABASE_URL trên Vercel.', 'url');
   if (res.status === 413) throw new TursoError('Turso từ chối vì gói dữ liệu quá lớn.', 'size');
-  if (!res.ok || !Array.isArray(json?.results)) throw new TursoError(`Turso đang lỗi (${json?.error || json?.message || `HTTP ${res.status}`}).`, 'server');
+  if (!res.ok || !Array.isArray(json?.results)) throw new TursoError(`Turso đang lỗi (${json?.error?.message || json?.error || json?.message || `HTTP ${res.status}`}).`, 'server');
   const bad = json.results.find((r) => r.type === 'error');
   if (bad) throw sqlError(bad.error);
   return json.results.map((r) => r.response?.result);
@@ -93,13 +68,13 @@ function sqlError(e) {
 const stmt = ([sql, ...args]) => ({ sql, args: args.map(encode) });
 
 /** Chạy các câu lệnh lần lượt. stmts = [[sql, ...tham số], …] → [{rows, affected}] */
-export async function run(cfg, stmts, opts) {
-  const out = await pipeline(cfg, stmts.map((s) => ({ type: 'execute', stmt: stmt(s) })), opts);
+export async function run(stmts, opts) {
+  const out = await pipeline(stmts.map((s) => ({ type: 'execute', stmt: stmt(s) })), opts);
   return stmts.map((_, i) => rowsOf(out[i]));
 }
 
 /** Như `run` nhưng tất cả nằm trong một giao dịch: hoặc ghi hết, hoặc không ghi gì. */
-export async function transaction(cfg, stmts, opts) {
+export async function transaction(stmts, opts) {
   const ok = (step) => ({ type: 'ok', step });
   const steps = [
     { stmt: { sql: 'BEGIN IMMEDIATE' } },
@@ -107,7 +82,7 @@ export async function transaction(cfg, stmts, opts) {
     { condition: ok(stmts.length), stmt: { sql: 'COMMIT' } },
     { condition: { type: 'not', cond: ok(stmts.length + 1) }, stmt: { sql: 'ROLLBACK' } },
   ];
-  const [r] = await pipeline(cfg, [{ type: 'batch', batch: { steps } }], opts);
+  const [r] = await pipeline([{ type: 'batch', batch: { steps } }], opts);
   const failed = (r?.step_errors || []).slice(0, stmts.length + 2).find(Boolean);
   if (failed) throw sqlError(failed);
   if (!r?.step_results?.[stmts.length + 1]) throw new TursoError('Turso chưa ghi được giao dịch.', 'sql');
@@ -131,9 +106,9 @@ const NEXT_REV = ["UPDATE tabicho_state SET v = v + 1 WHERE k = 'rev'"];
 const REV = "(SELECT v FROM tabicho_state WHERE k = 'rev')";
 
 /** Tạo bảng nếu chưa có. Trả về mã của database, để nhận ra khi người dùng đổi sang database khác. */
-export async function prepare(cfg, opts) {
-  await transaction(cfg, SCHEMA, opts);
-  const [r] = await run(cfg, [["SELECT v FROM tabicho_state WHERE k = 'id'"]], opts);
+export async function prepare(opts) {
+  await transaction(SCHEMA, opts);
+  const [r] = await run([["SELECT v FROM tabicho_state WHERE k = 'id'"]], opts);
   return String(r.rows[0]?.v || '');
 }
 
@@ -141,8 +116,8 @@ export async function prepare(cfg, opts) {
  * Ghi các bản ghi. changes = [{store, id, data: chuỗi JSON | null, deleted, ts}]
  * @returns {Promise<object[]>} những thay đổi bị bỏ qua vì trên Turso đã có bản mới hơn
  */
-export async function pushRecords(cfg, changes, opts) {
-  const out = await transaction(cfg, [NEXT_REV, ...changes.map((c) => [
+export async function pushRecords(changes, opts) {
+  const out = await transaction([NEXT_REV, ...changes.map((c) => [
     `INSERT INTO tabicho_records (store, id, data, deleted, ts, rev) VALUES (?, ?, ?, ?, ?, ${REV})
      ON CONFLICT (store, id) DO UPDATE SET data = excluded.data, deleted = excluded.deleted, ts = excluded.ts, rev = excluded.rev WHERE excluded.ts >= tabicho_records.ts`,
     c.store, c.id, c.deleted ? null : c.data, c.deleted ? 1 : 0, c.ts,
@@ -153,49 +128,49 @@ export async function pushRecords(cfg, changes, opts) {
 const toChange = (r) => ({ store: r.store, id: r.id, deleted: !!r.deleted, value: r.deleted ? null : JSON.parse(r.data) });
 
 /** Các bản ghi mới sau con trỏ {rev, store, id}. */
-export async function pullRecords(cfg, cursor, limit, opts) {
+export async function pullRecords(cursor, limit, opts) {
   const c = cursor || { rev: 0, store: '', id: '' };
-  const [r] = await run(cfg, [['SELECT store, id, data, deleted, rev FROM tabicho_records WHERE (rev, store, id) > (?, ?, ?) ORDER BY rev, store, id LIMIT ?', c.rev, c.store, c.id, limit]], opts);
+  const [r] = await run([['SELECT store, id, data, deleted, rev FROM tabicho_records WHERE (rev, store, id) > (?, ?, ?) ORDER BY rev, store, id LIMIT ?', c.rev, c.store, c.id, limit]], opts);
   const last = r.rows.at(-1);
   return { changes: r.rows.map(toChange), cursor: last ? { rev: last.rev, store: last.store, id: last.id } : c, more: r.rows.length === limit };
 }
 
-export async function fetchRecords(cfg, keys, opts) {
-  const out = await run(cfg, keys.map((k) => ['SELECT store, id, data, deleted FROM tabicho_records WHERE store = ? AND id = ?', k.store, k.id]), opts);
+export async function fetchRecords(keys, opts) {
+  const out = await run(keys.map((k) => ['SELECT store, id, data, deleted FROM tabicho_records WHERE store = ? AND id = ?', k.store, k.id]), opts);
   return out.flatMap((r) => r.rows.map(toChange));
 }
 
-export async function pushPhoto(cfg, { id, info, image, thumb, ts }, opts) {
-  await run(cfg, [[`INSERT INTO tabicho_photos (id, info, image, thumb, deleted, ts) VALUES (?, ?, ?, ?, 0, ?)
+export async function pushPhoto({ id, info, image, thumb, ts }, opts) {
+  await run([[`INSERT INTO tabicho_photos (id, info, image, thumb, deleted, ts) VALUES (?, ?, ?, ?, 0, ?)
     ON CONFLICT (id) DO UPDATE SET info = excluded.info, image = excluded.image, thumb = excluded.thumb, deleted = 0, ts = excluded.ts WHERE excluded.ts >= tabicho_photos.ts`, id, JSON.stringify(info), image, thumb, ts]], opts);
 }
 
-export async function deletePhotos(cfg, list, opts) {
-  await transaction(cfg, list.map((p) => ['UPDATE tabicho_photos SET image = NULL, thumb = NULL, deleted = 1, ts = ? WHERE id = ? AND ts <= ?', p.ts, p.id, p.ts]), opts);
+export async function deletePhotos(list, opts) {
+  await transaction(list.map((p) => ['UPDATE tabicho_photos SET image = NULL, thumb = NULL, deleted = 1, ts = ? WHERE id = ? AND ts <= ?', p.ts, p.id, p.ts]), opts);
 }
 
-export async function storedPhotoIds(cfg, opts) {
-  const [r] = await run(cfg, [['SELECT id FROM tabicho_photos WHERE deleted = 0']], opts);
+export async function storedPhotoIds(opts) {
+  const [r] = await run([['SELECT id FROM tabicho_photos WHERE deleted = 0']], opts);
   return new Set(r.rows.map((x) => x.id));
 }
 
-export async function fetchPhoto(cfg, id, opts) {
-  const [r] = await run(cfg, [['SELECT info, image, thumb FROM tabicho_photos WHERE id = ? AND deleted = 0', id]], opts);
+export async function fetchPhoto(id, opts) {
+  const [r] = await run([['SELECT info, image, thumb FROM tabicho_photos WHERE id = ? AND deleted = 0', id]], opts);
   const p = r.rows[0];
   return p?.image ? { info: JSON.parse(p.info || '{}'), image: p.image, thumb: p.thumb } : null;
 }
 
 /** Đánh dấu xoá mọi thứ, để các máy khác cũng xoá theo. */
-export async function wipeAll(cfg, ts, opts) {
-  await transaction(cfg, [
+export async function wipeAll(ts, opts) {
+  await transaction([
     NEXT_REV,
     [`UPDATE tabicho_records SET data = NULL, deleted = 1, ts = ?, rev = ${REV} WHERE deleted = 0`, ts],
     ['UPDATE tabicho_photos SET image = NULL, thumb = NULL, deleted = 1, ts = ? WHERE deleted = 0', ts],
   ], opts);
 }
 
-export async function remoteStats(cfg, opts) {
-  const [a, b] = await run(cfg, [
+export async function remoteStats(opts) {
+  const [a, b] = await run([
     ["SELECT count(*) AS n FROM tabicho_records WHERE deleted = 0 AND store <> 'meta'"],
     ['SELECT count(*) AS n, coalesce(sum(length(image) + length(thumb)), 0) AS bytes FROM tabicho_photos WHERE deleted = 0'],
   ], opts);

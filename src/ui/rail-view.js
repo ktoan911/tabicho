@@ -10,7 +10,7 @@ import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, chooseDialog, busy, rerender, scrollAfterRender } from './core.js';
 import { catBadge } from './widgets.js';
 import { aiOn } from './ai-ui.js';
-import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, NO_SEARCH, navitimeKey, findPassOptions } from './tools.js';
+import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, NO_SEARCH, navitimeOn, findPassOptions } from './tools.js';
 
 // Lần tra gần nhất chỉ giữ trong phiên làm việc.
 const ui = { q: null, result: null };
@@ -36,7 +36,7 @@ function openPassForm() {
         const form = el.closest('form');
         const f = readForm(form);
         if (!f.from || !f.to) return formError(form, 'Nhập ga đầu và ga cuối trước.');
-        if (!aiOn()) return formError(form, 'Chưa có API key DeepInfra. Nhập trong Cài đặt, hoặc tự gõ các ga.');
+        if (!aiOn()) return formError(form, 'Chưa bật AI. Xem trong Cài đặt, hoặc tự gõ các ga.');
         return busy(el, async () => {
           const list = await askPassStations(f);
           if (!list.length) return toast('AI không chắc về tuyến này. Hãy ghi rõ tuyến, hoặc tự gõ các ga.');
@@ -95,7 +95,7 @@ function passSection(pass) {
     <div class="section-head"><h2>Vé tháng ${pass.from} – ${pass.to}</h2><button type="button" class="linklike" data-act="pass">Sửa</button></div>
     <p class="small">${joinText([pass.via ? `qua ${pass.via}` : '', `${pass.stations.length} ga`, left != null ? (left >= 0 ? `hết hạn ${fmtDate(pass.expires)}, còn ${left} ngày` : `đã hết hạn ${fmtDate(pass.expires)}`) : ''])}</p>
     <p class="small muted ja">${pass.stations.join('、')}</p>
-    ${navitimeKey() ? (pass.links?.length ? html`<p class="small">NAVITIME đã biết tuyến này và sẽ trừ vé tháng khi tính tiền. <button type="button" class="linklike" data-act="pass-route">Chọn lại tuyến</button></p>`
+    ${navitimeOn() ? (pass.links?.length ? html`<p class="small">NAVITIME đã biết tuyến này và sẽ trừ vé tháng khi tính tiền. <button type="button" class="linklike" data-act="pass-route">Chọn lại tuyến</button></p>`
     : html`<p class="small">Còn một bước để giá trừ đúng vé tháng.</p><button type="button" class="btn btn-primary" data-act="pass-route">${icon('check', 18)}<span>Chọn đúng tuyến trên vé</span></button>`) : ''}
     ${missing.length ? html`<p class="small">${missing.length} ga chưa có vị trí nên chưa tính được đường rẻ nhất.</p>
       <button type="button" class="btn btn-sm" data-act="locate">${icon('pin', 18)}<span>Tìm vị trí các ga</span></button>` : ''}
@@ -167,8 +167,8 @@ export function view() {
       ${passSection(pass)}
       <section class="stack">
         <div class="section-head"><h2>Tra giá vé</h2></div>
-        ${navitimeKey() ? '' : html`<p class="notice">Muốn có giá đúng và trừ đúng vé tháng, hãy nhập key NAVITIME. <a href="#/settings"><strong>Nhập trong Cài đặt</strong></a></p>`}
-        ${searchOn() || navitimeKey() ? '' : html`${NO_SEARCH}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
+        ${navitimeOn() ? '' : html`<p class="notice">Muốn có giá đúng và trừ đúng vé tháng, hãy bật NAVITIME. <a href="#/settings"><strong>Xem trong Cài đặt</strong></a></p>`}
+        ${searchOn() || navitimeOn() ? '' : html`${NO_SEARCH}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
         <form class="form" data-submit="fare" novalidate>
           <datalist id="rail-names">${names.map((n) => html`<option value="${n}"></option>`)}</datalist>
           <div class="field"><label class="label" for="fr-from">Từ</label><input id="fr-from" type="text" name="from" value="${q.from}" list="rail-names" lang="ja" placeholder="横浜" autocomplete="off"></div>

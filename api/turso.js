@@ -1,8 +1,12 @@
-// Chuyển câu lệnh tới database Turso của người dùng khi trình duyệt không được gọi thẳng (CORS).
-import { relay, refuse } from './_lib/relay.js';
+// Chuyển câu lệnh tới database trong TURSO_DATABASE_URL bằng TURSO_AUTH_TOKEN.
+import { blocked, forward, refuse, secret } from './_lib/guard.js';
 
-export const POST = (request) => {
-  const host = (request.headers.get('x-turso-host') || '').toLowerCase();
-  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.turso\.io$/.test(host)) return refuse(400, 'host not allowed');
-  return relay(request, `https://${host}/v2/pipeline`, { maxBytes: 4_400_000, timeoutMs: 50000 });
-};
+export async function POST(request) {
+  const no = blocked(request, 'turso');
+  if (no) return no;
+  const host = secret('TURSO_DATABASE_URL').replace(/^[a-z]+:\/\//i, '').split(/[/?]/)[0];
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) return refuse(501, 'TURSO_DATABASE_URL is not valid', 'config');
+  return forward(`https://${host}/v2/pipeline`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret('TURSO_AUTH_TOKEN')}` }, body: await request.text(),
+  }, 60000);
+}

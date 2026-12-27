@@ -1,7 +1,7 @@
-// Tìm đường và giá vé thật bằng NAVITIME Route(totalnavi) trên RapidAPI, có trừ đoạn vé tháng (定期券).
+// Tìm đường và giá vé thật bằng NAVITIME Route(totalnavi) qua api/navitime.js, có trừ đoạn vé tháng (定期券).
 // Tài liệu: https://api-sdk.navitime.co.jp/api/specs/api_guide/route_transit.html
 
-export const NAVITIME_HOST = 'navitime-route-totalnavi.p.rapidapi.com';
+import { apiFetch, gateError } from './api.js';
 
 export class NavitimeError extends Error {
   constructor(message, code) {
@@ -13,13 +13,12 @@ export class NavitimeError extends Error {
 
 const point = (p) => p.nodeId || `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
 
-async function request(key, params, { signal, fetchImpl = globalThis.fetch, timeoutMs = 40000 } = {}) {
+async function request(params, { signal, fetchImpl = apiFetch, timeoutMs = 40000 } = {}) {
   const stop = AbortSignal.timeout(timeoutMs);
   let res;
   let json = null;
   try {
-    res = await fetchImpl(`https://${NAVITIME_HOST}/route_transit?${new URLSearchParams(params)}`, {
-      headers: { 'X-RapidAPI-Key': key, 'X-RapidAPI-Host': NAVITIME_HOST },
+    res = await fetchImpl(`api/navitime?${new URLSearchParams(params)}`, {
       signal: signal ? AbortSignal.any([signal, stop]) : stop,
     });
     json = await res.json().catch(() => null);
@@ -27,6 +26,8 @@ async function request(key, params, { signal, fetchImpl = globalThis.fetch, time
     throw signal?.aborted ? new NavitimeError('Đã huỷ yêu cầu.', 'aborted') : new NavitimeError('Không kết nối được tới NAVITIME. Kiểm tra mạng rồi thử lại.', 'network');
   }
   if (res.ok && Array.isArray(json?.items)) return json.items;
+  const gate = gateError(res.status);
+  if (gate) throw new NavitimeError(gate.message, gate.code);
   const detail = String(json?.message || json?.status_message || '').slice(0, 160);
   if (res.status === 401 || res.status === 403) throw new NavitimeError(`Key RapidAPI chưa dùng được NAVITIME. Hãy đăng ký (Subscribe) gói của NAVITIME Route(totalnavi) rồi thử lại.${detail ? ` (${detail})` : ''}`, 'auth');
   if (res.status === 429) throw new NavitimeError('Đã hết lượt NAVITIME của tháng này, hoặc vừa gọi quá nhanh.', 'rate');
@@ -94,10 +95,10 @@ const startTime = (date, time) => `${date}T${/^\d{2}:\d{2}$/.test(time || '') ? 
  * Các cách đi, rẻ nhất trước. `pass` là các đoạn [{link, start, goal, direction}] lấy từ passOptions.
  * @returns {Promise<{routes: object[], passApplied: boolean}>}
  */
-export async function findRoutes(key, { from, to, date, time, pass = [] }, opts) {
+export async function findRoutes({ from, to, date, time, pass = [] }, opts) {
   const params = { start: point(from), goal: point(to), start_time: startTime(date, time), limit: '8', order: pass.length ? 'commuter_pass_price' : 'fare' };
   if (pass.length) params.commuter_pass = JSON.stringify(pass);
-  const items = await request(key, params, opts);
+  const items = await request(params, opts);
   const routes = items.map(parseItem).filter((r) => r.legs.length);
   routes.sort((a, b) => (a.pay ?? 1e9) - (b.pay ?? 1e9) || (a.minutes ?? 1e9) - (b.minutes ?? 1e9));
   const seen = new Set();
@@ -109,8 +110,8 @@ export async function findRoutes(key, { from, to, date, time, pass = [] }, opts)
 }
 
 /** Các tuyến có thể là vé tháng giữa hai ga, để người dùng chọn đúng tuyến ghi trên vé. */
-export async function passOptions(key, { from, to, date }, opts) {
-  const items = await request(key, { start: point(from), goal: point(to), start_time: startTime(date, '10:00'), limit: '8', order: 'transit', options: 'railway_calling_at' }, opts);
+export async function passOptions({ from, to, date }, opts) {
+  const items = await request({ start: point(from), goal: point(to), start_time: startTime(date, '10:00'), limit: '8', order: 'transit', options: 'railway_calling_at' }, opts);
   const seen = new Set();
   const out = [];
   for (const item of items) {

@@ -6,7 +6,7 @@ import * as P from '../src/lib/ai-prompts.js';
 import { AI_DEFAULTS } from '../src/models.js';
 import { periodReview } from '../src/lib/stats.js';
 
-const cfg = aiConfig({ apiKey: 'test-key' });
+const cfg = aiConfig({}, true);
 
 const jsonResponse = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -15,15 +15,13 @@ const jsonResponse = (status, body) => ({
 });
 const completion = (content, extra = {}) => jsonResponse(200, { model: 'm', choices: [{ message: { role: 'assistant', content, ...extra } }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
 
-test('ai: cấu hình mặc định là DeepInfra và cần key mới sẵn sàng', () => {
-  const empty = aiConfig({ apiKey: '  ', baseUrl: '', textModel: null });
-  assert.equal(empty.baseUrl, AI_DEFAULTS.baseUrl);
+test('ai: cấu hình mặc định là DeepInfra và cần đăng nhập mới sẵn sàng', () => {
+  const empty = aiConfig({ textModel: null, speechModel: '  ' }, false);
   assert.equal(empty.textModel, AI_DEFAULTS.textModel);
   assert.equal(empty.visionModel, AI_DEFAULTS.visionModel);
   assert.equal(aiReady(empty), false);
   assert.equal(aiReady(cfg), true);
-  assert.equal(aiConfig({ apiKey: 'k', baseUrl: 'https://proxy.example/v1///' }).baseUrl, 'https://proxy.example/v1');
-  assert.equal(aiReady(aiConfig({ apiKey: 'k', baseUrl: 'http://insecure.example/v1' })), false);
+  assert.equal(aiConfig(null, false).speechModel, AI_DEFAULTS.speechModel);
 });
 
 test('ai: gửi đúng địa chỉ, header và thân yêu cầu', async () => {
@@ -35,9 +33,9 @@ test('ai: gửi đúng địa chỉ, header và thân yêu cầu', async () => {
   const res = await chat(cfg, { messages: [{ role: 'user', content: 'hi' }], fetchImpl, maxTokens: 50, temperature: 0 });
   assert.equal(res.text, 'xin chào');
   assert.equal(res.usage.prompt_tokens, 10);
-  assert.equal(calls[0].url, 'https://api.deepinfra.com/v1/openai/chat/completions');
+  assert.equal(calls[0].url, 'api/ai?op=chat');
   assert.equal(calls[0].init.method, 'POST');
-  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-key');
+  assert.deepEqual(Object.keys(calls[0].init.headers), ['Content-Type'], 'trình duyệt không gửi key nào');
   assert.deepEqual(calls[0].body, { model: AI_DEFAULTS.textModel, messages: [{ role: 'user', content: 'hi' }], max_tokens: 50, temperature: 0, reasoning_effort: 'none' });
 
   await chat(cfg, { messages: [imageMessage('đọc ảnh', 'data:image/jpeg;base64,AAAA')], vision: true, json: true, fetchImpl });
@@ -49,8 +47,10 @@ test('ai: gửi đúng địa chỉ, header và thân yêu cầu', async () => {
 test('ai: lỗi được phân loại rõ ràng', async () => {
   const run = (fetchImpl) => chat(cfg, { messages: [], fetchImpl });
   await assert.rejects(chat(aiConfig({}), { messages: [] }), (e) => e instanceof AiError && e.code === 'config');
-  await assert.rejects(run(async () => { throw new TypeError('Failed to fetch'); }), (e) => e.code === 'network' && /CORS/.test(e.message));
+  await assert.rejects(run(async () => { throw new TypeError('Failed to fetch'); }), (e) => e.code === 'network' && /Không kết nối được/.test(e.message));
   await assert.rejects(run(async () => jsonResponse(401, { error: { message: 'bad token' } })), (e) => e.code === 'auth' && e.status === 401 && /bad token/.test(e.message));
+  await assert.rejects(run(async () => jsonResponse(440, {})), (e) => e.code === 'login' && /nhập lại mật khẩu/.test(e.message));
+  await assert.rejects(run(async () => jsonResponse(501, {})), (e) => e.code === 'config');
   await assert.rejects(run(async () => jsonResponse(402, {})), (e) => e.code === 'billing');
   await assert.rejects(run(async () => jsonResponse(404, { detail: 'Model not found' })), (e) => e.code === 'model' && /Model not found/.test(e.message));
   await assert.rejects(run(async () => jsonResponse(429, { error: { message: 'Model busy, retry later', code: 'engine_overloaded' } })), (e) => e.code === 'rate');
@@ -94,9 +94,8 @@ test('ai: đọc JSON lẫn trong văn bản', () => {
 
 test('ai: danh sách model, thử địa chỉ dự phòng', async () => {
   const seen = [];
-  const fetchImpl = async (url, init) => {
-    seen.push([url, init.headers.Authorization]);
-    if (url.endsWith('/v1/openai/models')) return jsonResponse(404, {});
+  const fetchImpl = async (url) => {
+    seen.push(url);
     return jsonResponse(200, { object: 'list', data: [
       { id: 'Qwen/Qwen3-VL-235B-A22B-Instruct', metadata: { tags: ['chat', 'vision'], context_length: 131072, pricing: { input_tokens: 0.2, output_tokens: 0.6 } } },
       { id: 'deepseek-ai/DeepSeek-V4-Flash-0731', metadata: { tags: ['chat'], pricing: {} } },
@@ -104,12 +103,12 @@ test('ai: danh sách model, thử địa chỉ dự phòng', async () => {
       { nope: true },
     ] });
   };
-  const models = await listModels(cfg, fetchImpl);
-  assert.deepEqual(seen, [['https://api.deepinfra.com/v1/openai/models', 'Bearer test-key'], ['https://api.deepinfra.com/v1/models', 'Bearer test-key']]);
+  const models = await listModels(fetchImpl);
+  assert.deepEqual(seen, ['api/ai?op=models']);
   assert.deepEqual(models.map((m) => [m.id, m.vision]), [['deepseek-ai/DeepSeek-V4-Flash-0731', false], ['Qwen/Qwen3-VL-235B-A22B-Instruct', true]]);
   assert.equal(models[1].priceIn, 0.2);
-  await assert.rejects(listModels(cfg, async () => jsonResponse(401, {})), (e) => e.code === 'auth');
-  await assert.rejects(listModels(cfg, async () => { throw new TypeError('x'); }), (e) => e.code === 'network');
+  await assert.rejects(listModels(async () => jsonResponse(401, {})), (e) => e.code === 'auth');
+  await assert.rejects(listModels(async () => { throw new TypeError('x'); }), (e) => e.code === 'network');
 });
 
 // ---------- Prompt và kiểm tra kết quả ----------
@@ -197,34 +196,29 @@ test('prompts: tóm tắt dữ liệu cho trợ lý được giới hạn kích 
 
 import { transcribe } from '../src/lib/ai.js';
 
-test('transcribe: gửi multipart, thử lại đường dẫn không có /openai khi gặp 404, báo lỗi dễ hiểu', async () => {
-  const cfg = aiConfig({ apiKey: 'k-123' });
+test('transcribe: gửi multipart, báo lỗi dễ hiểu', async () => {
+  const cfg = aiConfig({}, true);
   assert.equal(cfg.speechModel, 'openai/whisper-large-v3-turbo');
   const blob = new Blob([new Uint8Array(2000)], { type: 'audio/webm;codecs=opus' });
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
-    if (url.includes('/v1/openai/audio')) return { ok: false, status: 404, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => ({ text: '  Xin chào  ' }) };
   };
   assert.equal(await transcribe(cfg, blob, { language: 'vi', fetchImpl }), 'Xin chào');
-  assert.deepEqual(calls.map((c) => c.url), ['https://api.deepinfra.com/v1/openai/audio/transcriptions', 'https://api.deepinfra.com/v1/audio/transcriptions']);
-  const form = calls[1].init.body;
+  assert.deepEqual(calls.map((c) => c.url), ['api/ai?op=speech']);
+  const form = calls[0].init.body;
   assert.ok(form instanceof FormData);
   assert.equal(form.get('model'), 'openai/whisper-large-v3-turbo');
   assert.equal(form.get('language'), 'vi');
   assert.equal(form.get('file').name, 'ghi-am.webm');
-  assert.equal(calls[1].init.headers.Authorization, 'Bearer k-123');
-  assert.equal(calls[1].init.headers['Content-Type'], undefined, 'để trình duyệt tự đặt boundary của multipart');
-  // proxy riêng không có đuôi /openai: chỉ gọi một lần
-  const one = [];
-  await assert.rejects(transcribe(aiConfig({ apiKey: 'k', baseUrl: 'https://proxy.example/api' }), blob, { fetchImpl: async (url) => { one.push(url); return { ok: false, status: 404, json: async () => ({}) }; } }), /không có dịch vụ chuyển giọng nói/);
-  assert.deepEqual(one, ['https://proxy.example/api/audio/transcriptions']);
+  assert.equal(calls[0].init.headers, undefined, 'để trình duyệt tự đặt boundary của multipart');
+  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({}) }) }), /không có dịch vụ chuyển giọng nói/);
   await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ text: '' }) }) }), /Không nghe ra lời nào/);
-  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) }), /API key không hợp lệ/);
+  await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({}) }) }), /DEEPINFRA_API_KEY trên Vercel không hợp lệ/);
   await assert.rejects(transcribe(cfg, blob, { fetchImpl: async () => { throw new TypeError('x'); } }), /Không kết nối được/);
   await assert.rejects(transcribe(cfg, new Blob([]), { fetchImpl }), /Đoạn ghi âm trống/);
-  await assert.rejects(transcribe(aiConfig({}), blob, { fetchImpl }), /Chưa nhập API key/);
+  await assert.rejects(transcribe(aiConfig({}), blob, { fetchImpl }), /Chưa bật AI/);
   assert.equal((await transcribe(cfg, new Blob([new Uint8Array(10)], { type: 'audio/mp4' }), { fetchImpl: async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => ({ text: 'ok' }) }; } })), 'ok');
   assert.equal(calls.at(-1).init.body.get('file').name, 'ghi-am.m4a');
 });

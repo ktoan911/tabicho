@@ -63,7 +63,7 @@ export function openAiSuggest({ request: defaultRequest = '', around = '', km = 
         <button type="submit" class="btn btn-primary">${icon('spark', 18)}<span>Gợi ý</span></button>
       </form>
       <div data-out class="stack"></div>
-      <p class="ai-note">${searchOn() ? 'App tìm trên web trước rồi nhờ AI chọn.' : 'Chưa có key tìm web nên AI chỉ gợi ý từ kiến thức chung, không tra trên web.'} Hãy kiểm tra lại giờ mở cửa. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
+      <p class="ai-note">${searchOn() ? 'App tìm trên web trước rồi nhờ AI chọn.' : 'Chưa bật tìm web nên AI chỉ gợi ý từ kiến thức chung, không tra trên web.'} Hãy kiểm tra lại giờ mở cửa. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
     </div>`,
     actions: {
       ask: async (form) => {

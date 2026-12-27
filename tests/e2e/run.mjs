@@ -30,10 +30,45 @@ async function loadPlaywright() {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 
+// Key nằm ở "máy chủ" này. Trang web không được thấy chúng, cũng không được gọi thẳng các dịch vụ cần key.
+const PASSWORD = 'mat-khau-dai-123';
+const KEYS = { DEEPINFRA_API_KEY: 'sk-test-123', TURSO_DATABASE_URL: 'libsql://test-db.turso.io', TURSO_AUTH_TOKEN: 'turso-token-1', TAVILY_API_KEY: 'tvly-789', GEMINI_API_KEY: 'g-key-456', NAVITIME_RAPIDAPI_KEY: 'rapid-321' };
+const SECRET = /sk-test-123|turso-token-1|tvly-789|g-key-456|rapid-321|mat-khau-dai/;
+const setEnv = (names) => { for (const k of Object.keys(KEYS)) if (names.includes(k)) process.env[k] = KEYS[k]; else delete process.env[k]; };
+setEnv([]);
+delete process.env.APP_PASSWORD;
+const apiAnswers = [];
+const upstream = [];
+/** Giả lập một dịch vụ ngoài mà hàm trong api/ gọi tới; r có cùng dạng với route của Playwright. */
+const mockUpstream = (prefix, fn) => upstream.push([prefix, fn]);
+globalThis.fetch = async (url, init = {}) => {
+  const hit = upstream.find(([prefix]) => String(url).startsWith(prefix));
+  if (!hit) throw new TypeError(`không có mạng: ${url}`);
+  const headers = Object.fromEntries(new Headers(init.headers));
+  const request = { url: () => String(url), method: () => init.method || 'GET', headers: () => headers, postDataJSON: () => JSON.parse(typeof init.body === 'string' ? init.body : Buffer.from(init.body).toString()) };
+  let out;
+  await hit[1]({ request: () => request, fulfill: (o) => { out = new Response(o.body, { status: o.status, headers: { 'content-type': o.contentType } }); }, abort: () => {} });
+  if (!out) throw new TypeError('mất mạng');
+  return out;
+};
+
 function serve() {
   const server = http.createServer(async (req, res) => {
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const api = /^\/api\/([a-z]+)$/.exec(path);
+      if (api) {
+        // Chạy đúng hàm sẽ chạy trên Vercel.
+        const handler = (await import(`../../api/${api[1]}.js`))[req.method];
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const out = await handler(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined }));
+        const answer = Buffer.from(await out.arrayBuffer());
+        apiAnswers.push(answer.toString('latin1'));
+        res.writeHead(out.status, Object.fromEntries(out.headers));
+        res.end(answer);
+        return;
+      }
       const file = normalize(join(root, path === '/' ? 'index.html' : path));
       if (!file.startsWith(root)) throw new Error('forbidden');
       const body = await readFile(file);
@@ -157,24 +192,20 @@ await ctx.route('https://archive-api.open-meteo.com/**', (r) => {
   return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ daily: { time, temperature_2m_max: [3, 5], temperature_2m_min: [-5, -3], precipitation_sum: [4, 0], snowfall_sum: [7, 0] } }) });
 });
 const searchCalls = [];
-await ctx.route('https://generativelanguage.googleapis.com/**', (r) => {
+mockUpstream('https://generativelanguage.googleapis.com/', (r) => {
   const req = r.request();
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
   searchCalls.push({ url: req.url(), key: req.headers()['x-goog-api-key'], q: req.postDataJSON().contents[0].parts[0].text });
   return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'GOOGLE-NOTE: 輪王寺 mở cửa 8:00, vé 400 yên.' }] }, groundingMetadata: { groundingChunks: [{ web: { uri: 'https://example.com/rinnoji', title: 'rinnoji.example' } }], webSearchQueries: ['日光 冬'], searchEntryPoint: { renderedContent: '<div>Google: 日光 冬</div>' } } }] }) });
 });
-// Tavily: gọi thẳng bị trình duyệt chặn, phải đi qua hàm trung gian của app.
 const tavilyCalls = [];
-await ctx.route('https://api.tavily.com/**', (r) => r.abort());
-await ctx.route('**/api/tavily', (r) => {
+mockUpstream('https://api.tavily.com/', (r) => {
   tavilyCalls.push({ auth: r.request().headers().authorization, q: r.request().postDataJSON().query });
   return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ answer: 'Đang mùa lá đỏ.', results: [{ title: 'Kyoto', url: 'https://example.com/kyoto', content: 'TAVILY-NOTE' }] }) });
 });
 const naviCalls = [];
-await ctx.route('https://navitime-route-totalnavi.p.rapidapi.com/**', (r) => {
+mockUpstream('https://navitime-route-totalnavi.p.rapidapi.com/', (r) => {
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
   const q = new URL(r.request().url()).searchParams;
   naviCalls.push({ key: r.request().headers()['x-rapidapi-key'], q });
   const pt = (name, id, lat, lon) => ({ type: 'point', name, node_id: id, coord: { lat, lon } });
@@ -191,20 +222,19 @@ await ctx.route('https://navitime-route-totalnavi.p.rapidapi.com/**', (r) => {
 // Turso: máy chủ thu nhỏ chạy SQL thật, dùng chung cho hai "máy".
 const hrana = createHrana({ token: 'turso-token-1' });
 let tursoDown = false;
-const mockTurso = (c) => c.route('https://test-db.turso.io/**', (r) => {
+mockUpstream('https://test-db.turso.io/', (r) => {
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
   if (tursoDown) return r.abort();
-  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
   const out = hrana.handle(r.request().headers().authorization, r.request().postDataJSON());
   return r.fulfill({ status: out.status, contentType: 'application/json', headers: cors, body: JSON.stringify(out.json) });
 });
-await mockTurso(ctx);
+const noDirect = (c) => c.route(/deepinfra|googleapis|tavily\.com|rapidapi|turso\.io/, (r) => { problems.push(`gọi thẳng: ${r.request().url()}`); return r.abort(); });
+await noDirect(ctx);
 const speechCalls = [];
 const assistantScript = []; // câu trả lời dựng sẵn cho trợ lý, lấy lần lượt
-await ctx.route('https://api.deepinfra.com/**', async (r) => {
+mockUpstream('https://api.deepinfra.com/', async (r) => {
   const req = r.request();
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
-  if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
   if (req.url().endsWith('/audio/transcriptions')) {
     speechCalls.push({ url: req.url(), auth: req.headers().authorization, type: req.headers()['content-type'] || '' });
     // Đường dẫn kiểu OpenAI SDK trả 404 để thử nhánh dự phòng sang đường dẫn trong tài liệu DeepInfra.
@@ -595,13 +625,39 @@ try {
     await shot('08-trip');
   });
 
-  await step('AI: cài đặt, kiểm tra kết nối, danh sách model', async () => {
+  await step('Đăng nhập: chưa đặt mật khẩu, sai mật khẩu, vào được, key cũ trên máy tự xoá', async () => {
     await go('#/ai');
-    assert.match(await text('main'), /Trợ lý AI chưa được bật/);
+    assert.match(await text('main'), /Trợ lý AI chưa được bật[\s\S]*chưa đăng nhập/);
+    // Máy còn giữ key của bản cũ.
+    await page.evaluate(async () => { const s = await import('./src/store.js'); await s.setMeta('ai', { apiKey: 'sk-cu-1', tavilyKey: 'tvly-cu-2', baseUrl: '' }); });
     await go('#/settings');
-    await page.fill('[name=apiKey]', 'sk-test-123');
-    await page.click('[data-act=ai-test]');
-    await expectToast(/Kết nối tốt/);
+    await page.waitForFunction(() => /Vercel chưa có biến APP_PASSWORD/.test(document.querySelector('main').textContent));
+    assert.match(await text('main'), /còn giữ 2 key của bản cũ: DEEPINFRA_API_KEY, TAVILY_API_KEY/);
+    await shot('09a-login');
+    await page.click('[data-act=old-copy]');
+    await expectToast(/Đã chép/);
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'DEEPINFRA_API_KEY=sk-cu-1\nTAVILY_API_KEY=tvly-cu-2');
+    process.env.APP_PASSWORD = PASSWORD;
+    setEnv(['DEEPINFRA_API_KEY']);
+    await page.click('[data-act=recheck]');
+    await expectToast(/đã có mật khẩu/);
+    await page.fill('[name=password]', 'sai mat khau');
+    await page.click('form[data-submit=login] button[type=submit]');
+    await page.getByText('Mật khẩu không đúng.').waitFor();
+    await page.fill('[name=password]', PASSWORD);
+    await page.click('form[data-submit=login] button[type=submit]');
+    await expectToast(/Đã đăng nhập/);
+    await page.waitForFunction(() => /còn giữ 1 key của bản cũ: TAVILY_API_KEY/.test(document.querySelector('main').textContent));
+    await page.click('[data-act=old-drop]');
+    await sheet().locator('[data-act=yes]').click();
+    await page.waitForFunction(() => !/key của bản cũ/.test(document.querySelector('main').textContent));
+    await shot('09b-services');
+  });
+
+  await step('AI: thử kết nối, danh sách model', async () => {
+    await go('#/settings');
+    await page.click('[data-act=test][data-id=ai]');
+    await expectToast(/DeepInfra chạy tốt/);
     assert.equal(aiCalls.at(-1).auth, 'Bearer sk-test-123');
     assert.equal(aiCalls.at(-1).body.model, 'Qwen/Qwen4-35B-A3B');
     await page.click('[data-act=ai-models]');
@@ -610,8 +666,7 @@ try {
     await page.selectOption('#pick-vision', 'Qwen/Qwen3-VL-235B-A22B-Instruct');
     await expectToast(/Đã điền model/);
     await page.click('form[data-submit=ai-save] button[type=submit]');
-    await expectToast(/Đã lưu cài đặt AI/);
-    assert.match(await text('main'), /đã bật/);
+    await expectToast(/Đã lưu model AI/);
   });
 
   await step('AI: tự điền địa điểm, đọc goshuin, trợ lý, lỗi 401', async () => {
@@ -663,7 +718,7 @@ try {
     await page.fill('textarea[name=q]', 'thử lỗi');
     await page.press('textarea[name=q]', 'Enter');
     await page.waitForSelector('.msg.error');
-    assert.match(await text('.msg.error'), /API key không hợp lệ/);
+    assert.match(await text('.msg.error'), /DEEPINFRA_API_KEY trên Vercel không hợp lệ/);
     aiMode = 'ok';
     await page.click('#topbar [data-act=clear]');
 
@@ -943,7 +998,7 @@ try {
 
   await step('Tàu và vé tháng: khai báo, ước tính khi chưa có key, rồi tìm trên web', async () => {
     await go('#/rail');
-    assert.match(await mainText(), /Chưa có key tìm web/);
+    assert.match(await mainText(), /Chưa bật tìm web/);
     await page.click('[data-act=pass]');
     const s = sheet();
     await s.locator('[name=from]').fill('中野駅');
@@ -965,14 +1020,17 @@ try {
     assert.equal(searchCalls.length, 0);
 
     await go('#/settings');
-    await page.fill('[name=tavilyKey]', 'tvly-789');
-    await page.click('[data-act=search-test]');
-    await expectToast(/Tìm web được, có 1 nguồn/);
+    const addEnv = async (...names) => {
+      setEnv(names);
+      await page.reload();
+      await page.waitForSelector(`[data-act=test][data-id=${names.includes('NAVITIME_RAPIDAPI_KEY') ? 'navitime' : 'tavily'}]`);
+    };
+    await addEnv('DEEPINFRA_API_KEY', 'TAVILY_API_KEY');
+    await page.click('[data-act=test][data-id=tavily]');
+    await expectToast(/Tavily chạy tốt, tìm được 1 nguồn/);
     assert.equal(tavilyCalls.at(-1).auth, 'Bearer tvly-789');
-    await page.locator('summary', { hasText: 'Dùng Google' }).click();
-    await page.fill('[name=searchKey]', 'g-key-456');
-    await page.click('form[data-submit=search-save] button[type=submit]');
-    await expectToast(/Đã lưu/);
+    await addEnv('DEEPINFRA_API_KEY', 'TAVILY_API_KEY', 'GEMINI_API_KEY');
+    await page.waitForSelector('[data-act=test][data-id=gemini]');
     await go('#/rail');
     await page.fill('[name=from]', '中野');
     await page.fill('[name=to]', '鎌倉');
@@ -993,11 +1051,10 @@ try {
 
   await step('Vé tháng với NAVITIME: chọn đúng tuyến, giá đã trừ vé tháng', async () => {
     await go('#/settings');
-    await page.fill('[name=navitimeKey]', 'rapid-321');
-    await page.click('[data-act=fare-test]');
+    setEnv(['DEEPINFRA_API_KEY', 'TAVILY_API_KEY', 'GEMINI_API_KEY', 'NAVITIME_RAPIDAPI_KEY']);
+    await page.reload();
+    await page.click('[data-act=test][data-id=navitime]');
     await expectToast(/còn trả ¥838 thay vì ¥1012/);
-    await page.click('form[data-submit=fare-save] button[type=submit]');
-    await expectToast(/Đã lưu key NAVITIME/);
     await go('#/rail');
     await page.click('[data-act=pass-route]');
     await sheet().getByText('ＪＲ中央線').click();
@@ -1012,10 +1069,9 @@ try {
     assert.deepEqual(JSON.parse(naviCalls.at(-1).q.get('commuter_pass')), [{ link: '55', start: '101', goal: '102', direction: 'up' }]);
     assert.equal(naviCalls.at(-1).key, 'rapid-321');
     await shot('23b-navitime');
-    await go('#/settings');
-    await page.fill('[name=navitimeKey]', '');
-    await page.click('form[data-submit=fare-save] button[type=submit]');
-    await expectToast(/đang tắt/);
+    setEnv(['DEEPINFRA_API_KEY', 'TAVILY_API_KEY', 'GEMINI_API_KEY']);
+    await page.reload();
+    await page.waitForTimeout(300);
   });
 
   await step('Bản đồ không còn chữ Hán: ghim, tên nơi, ô tỉnh; AI ghi romaji còn thiếu', async () => {
@@ -1183,7 +1239,7 @@ try {
     await expectToast(/Đã tạo bản sao lưu/);
     const zip = await readZip(await readFile(backupPath));
     const raw = await zip.get('data.json').text();
-    assert.doesNotMatch(raw, /sk-test-123|g-key-456/);
+    assert.doesNotMatch(raw, SECRET);
     const data = JSON.parse(raw);
     assert.equal(data.app, 'tabicho');
     assert.equal(data.stores.places.length, before.places);
@@ -1232,7 +1288,7 @@ try {
     await go('#/goshuin');
     await page.waitForFunction(() => [...document.querySelectorAll('.photo-grid img')].filter((i) => i.naturalWidth > 0).length >= 1);
     await go('#/settings');
-    assert.equal(await page.inputValue('[name=apiKey]'), '', 'API key không nằm trong bản sao lưu nên không quay lại');
+    assert.match(await text('main'), /đã đăng nhập/, 'khôi phục không làm mất đăng nhập');
     // khôi phục lần hai ở chế độ gộp: không sinh bản ghi trùng
     await go('#/data');
     await page.locator('input[data-change=restore]').setInputFiles(backupPath);
@@ -1278,30 +1334,32 @@ try {
     const synced = (p) => p.waitForFunction(() => /Mọi thứ đã lưu trên Turso/.test(document.querySelector('[data-sync]')?.textContent || ''));
     const join2 = async (p) => {
       await p.goto(`${base}/index.html#/data`);
-      await p.fill('[name=url]', 'libsql://test-db.turso.io');
-      await p.fill('[name=token]', 'turso-token-1');
-      await p.click('form[data-submit=turso-on] button[type=submit]');
+      await p.locator('main a[href="#/settings"]', { hasText: 'Mở Cài đặt' }).click();
+      await p.fill('[name=password]', PASSWORD);
+      await p.click('form[data-submit=login] button[type=submit]');
+      await p.waitForFunction(() => /đã đăng nhập/.test(document.querySelector('main').textContent));
+      await p.evaluate(() => { location.hash = '#/data'; });
       await synced(p);
     };
     await go('#/data');
-    await page.fill('[name=url]', 'libsql://test-db.turso.io');
-    await page.fill('[name=token]', 'sai-token');
-    await page.click('form[data-submit=turso-on] button[type=submit]');
-    await expectToast(/từ chối token/);
-    await page.fill('[name=token]', 'turso-token-1');
-    await page.click('form[data-submit=turso-on] button[type=submit]');
-    await expectToast(/Đã nối\. Trên Turso đang có \d+ bản ghi/);
+    assert.match(await text('main'), /Vercel chưa có biến TURSO_DATABASE_URL và TURSO_AUTH_TOKEN/);
+    setEnv(Object.keys(KEYS));
+    process.env.TURSO_AUTH_TOKEN = 'sai-token';
+    await page.reload();
+    await page.waitForFunction(() => /Turso từ chối TURSO_AUTH_TOKEN/.test(document.querySelector('[data-sync]')?.textContent || ''));
+    setEnv(Object.keys(KEYS));
+    await page.click('[data-act=sync]');
     await synced(page);
     await shot('26b-turso');
     const mine = await counts(page);
     assert.equal(mine.outbox, 0);
     assert.ok(mine.photos >= 1);
     const dump = JSON.stringify([hrana.db.prepare('SELECT * FROM tabicho_records').all(), hrana.db.prepare('SELECT id, info FROM tabicho_photos').all()]);
-    assert.doesNotMatch(dump, /g-key-456|tvly-789|turso-token-1|sk-test-123|apiKey/, 'key và token không được lên Turso');
+    assert.doesNotMatch(dump, new RegExp(`${SECRET.source}|apiKey|login`), 'key và token không được lên Turso');
     assert.equal(hrana.db.prepare('SELECT count(*) AS n FROM tabicho_photos WHERE image IS NOT NULL').get().n, mine.photos);
 
     const ctx2 = await browser.newContext({ viewport: { width: 1200, height: 800 }, locale: 'vi-VN', timezoneId: 'Asia/Tokyo' });
-    await mockTurso(ctx2);
+    await noDirect(ctx2);
     await ctx2.route(/tiles\.openfreemap|gsi\.go\.jp|open-meteo|nominatim/, (r) => r.abort());
     const two = await ctx2.newPage();
     two.setDefaultTimeout(8000);
@@ -1347,10 +1405,24 @@ try {
     await two.evaluate(async () => { await (await import('./src/sync.js')).wipeRemote(); });
     assert.equal(hrana.db.prepare('SELECT count(*) AS n FROM tabicho_records WHERE deleted = 0').get().n, 0);
     await ctx2.close();
-    // Khôi phục cho các bước sau: máy một ngắt kết nối trước khi nhận lệnh xoá.
-    await page.click('[data-act=turso-off]');
+    // Đăng xuất trước khi nhận lệnh xoá thì máy một giữ nguyên dữ liệu, và các chức năng cần key tắt hết.
+    await go('#/settings');
+    await page.click('[data-act=logout]');
     await sheet().locator('[data-act=yes]').click();
-    await page.waitForSelector('form[data-submit=turso-on]');
+    await page.waitForSelector('form[data-submit=login]');
+    await go('#/data');
+    assert.match(await text('main'), /Bạn chưa đăng nhập/);
+    // Phiên hết hạn giữa chừng: app tự chuyển sang chưa đăng nhập.
+    assert.equal(await page.evaluate(async () => (await fetch('api/turso', { method: 'POST', body: '{}' })).status), 440);
+    // Key không nằm ở bất kỳ đâu trong trình duyệt hay trong phản hồi của máy chủ.
+    const stored = await page.evaluate(async () => {
+      const db = await new Promise((res) => { const q = indexedDB.open('tabicho'); q.onsuccess = () => res(q.result); });
+      const rows = await new Promise((res) => { const q = db.transaction('meta').objectStore('meta').getAll(); q.onsuccess = () => res(q.result); });
+      db.close();
+      return JSON.stringify([rows, { ...localStorage }, document.cookie]);
+    });
+    assert.doesNotMatch(stored, SECRET);
+    assert.ok(apiAnswers.length > 20 && !apiAnswers.some((a) => SECRET.test(a)), 'phản hồi của máy chủ không chứa key');
     assert.equal((await counts(page)).places, mine.places);
   });
 

@@ -365,8 +365,8 @@ export async function importAll(data, { replace }) {
     else if (list.length) ops.push({ store: s, put: list });
   }
   if (replace) ops.push({ store: 'photos', clear: true });
-  // API key và token không nằm trong bản sao lưu nên giữ nguyên trên máy này.
-  const keepLocal = ['ai', 'turso'];
+  // Những khoá này không nằm trong bản sao lưu nên giữ nguyên trên máy này.
+  const keepLocal = ['ai', 'turso', 'server'];
   const metaOps = [];
   if (replace) {
     const kept = keepLocal.filter((k) => k in meta).map((k) => ({ key: k, value: meta[k] }));
