@@ -415,7 +415,6 @@ export function detailView({ id }, query = {}) {
         <h2 class="sign-name">${trip.name}</h2>
         <p class="sign-sub">${joinText([`${tripLength(trip)} ngày`, upcoming ? `còn ${diffDays(now, trip.startDate)} ngày nữa` : `${d.visits.length} điểm dừng`, d.total ? `tổng chi ${fmtYen(d.total)}` : '', (trip.members || []).length ? `cùng ${trip.members.join(', ')}` : ''], ' / ')}</p>
       </div>
-      <div class="sign-band"></div>
     </div>
     ${trip.notes ? html`<p style="white-space:pre-line">${trip.notes}</p>` : ''}
     ${budget.level === 'over' || budget.level === 'warn' ? html`<p class="notice">${budget.level === 'over' ? `Đã vượt ngân sách ${fmtYen(-budget.left)}.` : `Đã chi ${budget.pct}% ngân sách, còn ${fmtYen(budget.left)}.`} <a href="#/trips/${trip.id}?tab=cost"><strong>Xem chi phí</strong></a></p>` : ''}

@@ -316,12 +316,12 @@ export function detailView({ id }) {
 
   const body = html`<div class="stack-lg">
     <div class="sign g-${cat.group}${isFaith(place.category) ? ' sign-mincho' : ''}">
+      ${firstPhoto ? html`<div class="sign-photo photo">${photoImg(firstPhoto.photoIds[0], 'full', `Ảnh ${place.name}`)}</div>` : ''}
       <div class="sign-main">
         ${place.reading ? html`<p class="sign-reading">${place.reading}</p>` : ''}
         <h2 class="sign-name ja">${place.name}</h2>
         <p class="sign-sub">${joinText([place.alias, prefShortJa(place.pref), cat.vi], ' / ')}</p>
       </div>
-      <div class="sign-band"></div>
       <div class="sign-adj">
         ${nb.prev ? html`<a href="#/places/${nb.prev.id}" aria-label="Nơi đến trước đó: ${nb.prev.name}">${icon('back', 14)}<span>${nb.prev.name}</span></a>` : html`<span></span>`}
         <span class="here">${visits.length ? `Nơi thứ ${nb.pos}/${nb.total}` : 'Muốn đi'}</span>

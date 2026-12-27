@@ -30,8 +30,6 @@ function welcome() {
         <h2 class="sign-name">${APP.name}</h2>
         <p class="sign-sub">${APP.tagline}</p>
       </div>
-      <div class="sign-band"></div>
-      <div class="sign-adj"><span></span><span class="here">Ga xuất phát</span><span></span></div>
     </div>
     <div class="plate pad stack">
       <p>Ghi lại những nơi bạn đã đến ở Nhật, gom thành chuyến đi, tô dần bản đồ 47 tỉnh. Chùa đền, goshuin và các tuyến hành hương có một mục riêng.</p>
@@ -91,18 +89,20 @@ export function view() {
   const inSeason = placesInSeason(db.places, now, { soonDays: 14 });
 
   const body = html`<div class="stack-lg">
-    <section class="plate pad stack" aria-label="Bản đồ 47 tỉnh">
-      <p>Bạn đã đặt chân tới <strong class="num">${done.size}</strong> trong 47 tỉnh, ghé <strong class="num">${t.places}</strong> địa điểm.</p>
-      ${tileMapSvg(db)}
-      <div class="btn-row"><a class="btn btn-sm" href="#/prefectures">Xem theo tỉnh và vùng</a><a class="btn btn-sm" href="#/stats">Thống kê</a></div>
-    </section>
+    <a class="ask" href="#/ai">${icon('spark', 22)}<span>Hỏi hoặc ra lệnh cho trợ lý</span>${icon('camera', 22)}</a>
 
     <section aria-label="Ghi nhanh">
       <div class="quick">
-        <button type="button" class="btn" data-act="here">${icon('locate', 22)}<span>Tôi đang ở đây</span></button>
-        <button type="button" class="btn" data-act="photo">${icon('camera', 22)}<span>Thêm từ ảnh</span></button>
-        <button type="button" class="btn" data-act="goshuin">${icon('stamp', 22)}<span>Thêm goshuin</span></button>
+        <button type="button" class="btn" data-act="here"><span class="ic g-culture">${icon('locate', 22)}</span><span>Tôi đang ở đây</span></button>
+        <button type="button" class="btn" data-act="photo"><span class="ic g-nature">${icon('camera', 22)}</span><span>Thêm từ ảnh</span></button>
+        <button type="button" class="btn" data-act="goshuin"><span class="ic g-faith">${icon('stamp', 22)}</span><span>Thêm goshuin</span></button>
       </div>
+    </section>
+
+    <section class="plate pad stack home-map" aria-label="Bản đồ 47 tỉnh">
+      <p>Bạn đã đặt chân tới <strong class="num">${done.size}</strong> trong 47 tỉnh, ghé <strong class="num">${t.places}</strong> địa điểm.</p>
+      ${tileMapSvg(db)}
+      <div class="btn-row"><a class="btn btn-sm" href="#/prefectures">Xem theo tỉnh và vùng</a><a class="btn btn-sm" href="#/stats">Thống kê</a></div>
     </section>
 
     ${levelCard(db, now)}

@@ -22,8 +22,9 @@ export function view() {
   const food = foodStats(db.foods || []);
   const needKey = aiOn() ? '' : ' (cần API key trong Cài đặt)';
 
+  const TONE = { today: 'culture', nearby: 'culture', planner: 'culture', calendar: 'culture', seasons: 'culture', tools: 'culture', journey: 'nature', goals: 'nature', explore: 'nature', prefectures: 'nature', food: 'faith', rail: 'faith', collections: 'faith', ai: 'culture', 'ai-tools': 'culture', stats: 'nature', review: 'nature', badges: 'nature' };
   const row = (href, ic, title, meta) => html`<li><a class="row" href="${href}">
-    <span class="badge off">${typeof ic === 'string' && ic.length === 1 ? ic : icon(ic, 18)}</span>
+    <span class="badge g-${TONE[href.slice(2)] || 'other'}">${typeof ic === 'string' && ic.length === 1 ? ic : icon(ic, 18)}</span>
     <span class="row-main"><span class="row-title">${title}</span><span class="row-meta">${meta}</span></span>
     ${icon('next', 18)}
   </a></li>`;

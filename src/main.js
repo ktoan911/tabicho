@@ -119,6 +119,7 @@ function renderTabs(active) {
 }
 
 function renderTop({ title, back, top }) {
+  $('#topbar').classList.toggle('large', !back);
   $('#topbar').innerHTML = html`
     ${back ? html`<a class="icon-btn" href="${back}" aria-label="Quay lại">${icon('back')}</a>` : ''}
     <h1>${title || APP.name}</h1>
@@ -159,6 +160,9 @@ async function render({ keepScroll = false } = {}) {
   renderTop(view);
   renderTabs(view.tab);
   main.innerHTML = String(view.body ?? '');
+  // Thanh thẻ dài hơn màn hình: đưa thẻ đang chọn vào giữa
+  const tab = $('.tabs [aria-current]', main);
+  if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - (tab.parentElement.clientWidth - tab.offsetWidth) / 2;
   setViewActions(view.actions || {});
   hydratePhotos(main);
   let cleanup = null;
@@ -219,6 +223,8 @@ async function start() {
       render({ keepScroll: true });
     });
   });
+  const onScroll = () => document.documentElement.classList.toggle('scrolled', window.scrollY > 24);
+  window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('hashchange', () => render());
   await render();
   registerServiceWorker();

@@ -857,7 +857,9 @@ try {
       const db = await import('./src/db.js');
       return { places: st.all('places').length, visits: st.all('visits').length, items: st.all('items').length, trips: st.all('trips').length, photos: (await db.getAllKeys('photos')).length };
     });
-    const say = async (q) => { await page.fill('textarea[name=q]', q); await page.press('textarea[name=q]', 'Enter'); await page.waitForSelector('.msg.pending', { state: 'detached' }); };
+    // Dữ liệu đổi thì màn hình vẽ lại ở khung hình kế tiếp; chờ xong rồi mới gõ, kẻo ô nhập bị thay giữa lúc Playwright đang điền.
+    const settle = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 0)))));
+    const say = async (q) => { await settle(); const n = await page.locator('.msg.user').count(); await page.fill('textarea[name=q]', q); await page.press('textarea[name=q]', 'Enter'); await page.waitForFunction((k) => document.querySelectorAll('.msg.user').length > k, n); await page.waitForSelector('.msg.pending', { state: 'detached' }); };
     const before = await counts();
     await go('#/ai');
     await page.setInputFiles('.chat-input input[type=file]', [await makeJpeg(page, { exif: true, label: 'A' }), await makeJpeg(page, { label: 'B' })]);
@@ -894,12 +896,14 @@ try {
     await say('x');
     const id = ref.exec(aiCalls.at(-1).body.messages[0].content)[1];
     assistantScript.push({ say: 'Đã xoá.', actions: [{ op: 'delete', type: 'trip', id }] });
+    await settle();
     await page.fill('textarea[name=q]', 'xoá chuyến AI');
     await page.press('textarea[name=q]', 'Enter');
     await sheet().locator('[data-act=no]').click();
     await page.waitForSelector('.msg.pending', { state: 'detached' });
     assert.equal((await counts()).trips, before.trips + 1, 'không đồng ý thì không xoá');
     assistantScript.push({ say: 'Đã xoá.', actions: [{ op: 'delete', type: 'trip', id }] });
+    await settle();
     await page.fill('textarea[name=q]', 'xoá chuyến AI');
     await page.press('textarea[name=q]', 'Enter');
     assert.match(await sheet().innerText(), /chuyến đi: Chuyến AI/);

@@ -243,6 +243,7 @@ export function view() {
         <p class="lede">Ra lệnh hoặc hỏi. Trợ lý thêm, sửa, xoá được mọi thứ trong sổ: địa điểm, goshuin, chuyến đi, chi tiêu, món ăn, lịch nhắc…</p>
         <label class="ai-drop">${icon('camera', 24)}<span><strong>Gửi ảnh goshuin</strong><small>Chọn nhiều ảnh cùng lúc, trợ lý đọc tên chùa, ngày rồi tự thêm vào sổ.</small></span><input type="file" accept="image/*" multiple class="sr" data-change="attach"></label>
         <div class="starters">${ASSISTANT_STARTERS.map((s) => html`<button type="button" class="btn" data-act="starter">${s}</button>`)}</div>
+        <p class="ai-note">${AI_PRIVACY} Trợ lý không truy cập internet nên có thể sai về giờ mở cửa hay giá vé.</p>
       </div>`}
       <form class="chat-input" data-submit="send">
         ${queue.length && !pending ? html`<div class="ai-queue">${queue.map((n) => html`<span class="ai-thumb"><img src="${photos.get(n).url}" alt="Ảnh ${n}"><button type="button" data-act="unattach" data-n="${n}" aria-label="Bỏ ảnh ${n}">${icon('x', 14)}</button></span>`)}</div>` : ''}
@@ -251,7 +252,6 @@ export function view() {
         ${pending ? html`<button type="button" class="btn" data-act="stop">Dừng</button>`
           : html`<button type="submit" class="btn btn-primary" aria-label="Gửi">${icon('up', 20)}</button>`}
       </form>
-      <p class="ai-note">${AI_PRIVACY} Trợ lý không truy cập internet nên có thể sai về giờ mở cửa hay giá vé.</p>
     </div>`;
 
   return {
@@ -298,8 +298,7 @@ export function view() {
       };
       input?.addEventListener('keydown', onKey);
       // Cuộn tới tin nhắn mới nhất.
-      const last = root.querySelector('.chat > :last-child');
-      if (last) requestAnimationFrame(() => last.scrollIntoView({ block: 'end' }));
+      if (convo.length) requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
       return () => input?.removeEventListener('keydown', onKey);
     },
   };

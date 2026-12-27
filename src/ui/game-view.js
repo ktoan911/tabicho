@@ -16,7 +16,7 @@ export function levelCard(db, now = today()) {
   const q = weeklyQuests(db, now);
   const streak = weekStreak(db, now);
   return html`<a class="plate pad level-card" href="#/journey">
-    <span class="badge lg"><span>${lv.level}</span><small>cấp</small></span>
+    <span class="badge lg g-culture"><span>${lv.level}</span><small>cấp</small></span>
     <span class="row-main">
       <span class="row-title">${lv.rank.vi} <span class="reading">${lv.rank.ja}</span></span>
       <span class="progress-line">${progressBar(lv.into, lv.need, 'EXP tới cấp sau')}<span class="num">${fmtNumber(lv.into)}/${fmtNumber(lv.need)}</span></span>
@@ -143,7 +143,6 @@ export function view(params, query = {}) {
         <h2 class="sign-name">Cấp ${lv.level}</h2>
         <p class="sign-sub">${lv.rank.vi}, tổng ${fmtNumber(lv.exp)} EXP</p>
       </div>
-      <div class="sign-band"></div>
       <div class="sign-adj"><span>${lv.level > 1 ? html`<span>Cấp ${lv.level - 1}</span>` : ''}</span><span class="here">Đang ở đây</span><span class="to-next"><span>Cấp ${lv.level + 1}</span></span></div>
     </div>
     <nav class="tabs" aria-label="Hành trình khám phá">${TABS.map(([t, label]) => html`<a href="#/journey${t === 'level' ? '' : `?t=${t}`}"${t === tab ? html` aria-current="true"` : ''}>${label}</a>`)}</nav>

@@ -34,7 +34,7 @@ export function view() {
     tab: 'temple',
     body: html`<div class="stack-lg">
       <div class="temple-head">
-        <span class="seal" aria-hidden="true">御朱印</span>
+        <span class="seal" aria-hidden="true">印</span>
         <div>
           <h2>Chùa, đền và goshuin</h2>
           <p class="row-meta">${goshuin.length

@@ -68,7 +68,7 @@ export function reviewView({ year: yearParam }) {
   const summary = lines.join(' ');
 
   const body = !r.visits && !r.goshuin ? emptyState(`Năm ${year} chưa có ghi chép`, 'Chọn một năm khác ở trên.') : html`
-    <div class="sign g-culture"><div class="sign-main"><p class="sign-reading">Tổng kết năm</p><h2 class="sign-name num">${year}</h2></div><div class="sign-band"></div>
+    <div class="sign g-culture"><div class="sign-main"><p class="sign-reading">Tổng kết năm</p><h2 class="sign-name num">${year}</h2></div>
       <div class="sign-adj">
         ${years.includes(year - 1) ? html`<a href="#/review/${year - 1}">${icon('back', 14)}<span>${year - 1}</span></a>` : html`<span></span>`}
         <span class="here">${r.firstVisit ? `${fmtDate(r.firstVisit.visit.date)} – ${fmtDate(r.lastVisit.visit.date)}` : ''}</span>
