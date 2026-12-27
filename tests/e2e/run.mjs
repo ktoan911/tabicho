@@ -641,6 +641,7 @@ try {
     setEnv(['DEEPINFRA_API_KEY']);
     // Trạng thái máy chủ về muộn khi đang gõ mật khẩu: không được xoá chữ đang gõ.
     await page.fill('[name=password]', 'dang go do');
+    await page.evaluate(() => document.activeElement.blur()); // như khi trình duyệt tự điền mật khẩu
     await page.evaluate(async () => { await (await import('./src/server.js')).refreshServer(); await new Promise((r) => { setTimeout(r, 200); }); });
     assert.equal(await page.inputValue('[name=password]'), 'dang go do');
     await page.click('[data-act=recheck]');

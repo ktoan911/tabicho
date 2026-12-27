@@ -193,7 +193,7 @@ async function start() {
   store.onChange(({ remote }) => {
     applyTheme();
     // Có thay đổi từ máy khác trong lúc đang gõ dở: đừng vẽ lại, kẻo mất chữ.
-    if (remote && document.activeElement?.closest('#view input, #view textarea, #view select')) return;
+    if (remote && (document.activeElement?.closest('#view input, #view textarea, #view select') || $('#view input[type=password]')?.value)) return;
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => {
