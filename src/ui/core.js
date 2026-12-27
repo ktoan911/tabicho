@@ -44,6 +44,9 @@ const globalActions = {
   back: () => history.back(),
 };
 
+/** Đăng ký thao tác dùng được ở mọi màn hình và mọi sheet. */
+export const addGlobalActions = (actions) => Object.assign(globalActions, actions);
+
 export function installEvents() {
   document.addEventListener('click', (e) => dispatch('act', e));
   document.addEventListener('submit', (e) => {

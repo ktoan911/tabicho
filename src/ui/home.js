@@ -38,6 +38,7 @@ function welcome() {
         <button type="button" class="btn btn-primary grow" data-act="add-place">${icon('plus', 18)}<span>Thêm địa điểm đầu tiên</span></button>
         <button type="button" class="btn grow" data-act="demo">Xem thử với dữ liệu mẫu</button>
       </div>
+      <a class="linklike" href="#/guide">Xem hướng dẫn sử dụng</a>
     </div>
   </div>`;
 }
@@ -66,7 +67,7 @@ export function view() {
   const t = totals(db);
   const done = visitedPrefs(db);
   const now = today();
-  const soon = upcoming(db.reminders, db.charms, now, 45).slice(0, 4);
+  const soon = upcoming(db.reminders, db.charms, now, 45).slice(0, 3);
   const memories = onThisDay(db, now);
   const recent = db.visits.filter((v) => idx.placeById.has(v.placeId)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.createdAt || '').localeCompare(a.createdAt || ''))).slice(0, 5);
   const routes = allRoutes(db.routes).map((r) => ({ r, pr: routeProgress(r, db.progress) })).filter((x) => x.pr.count > 0 && !x.pr.complete)
@@ -99,39 +100,32 @@ export function view() {
       </div>
     </section>
 
-    <section class="plate pad stack home-map" aria-label="Bản đồ 47 tỉnh">
-      <p>Bạn đã đặt chân tới <strong class="num">${done.size}</strong> trong 47 tỉnh, ghé <strong class="num">${t.places}</strong> địa điểm.</p>
-      ${tileMapSvg(db)}
-      <div class="btn-row"><a class="btn btn-sm" href="#/prefectures">Xem theo tỉnh và vùng</a><a class="btn btn-sm" href="#/stats">Thống kê</a></div>
-    </section>
-
-    ${levelCard(db, now)}
-    <a class="btn btn-block" href="#/today">${icon('spark', 18)}<span>Hôm nay đi đâu? Nhờ AI lập lịch trình</span></a>
-
     ${budgetAlerts.map((b) => html`<p class="notice">${b.st.level === 'over' ? html`Chi tiêu ${b.label} đã <strong>vượt ngân sách ${fmtYen(-b.st.left)}</strong>.` : html`Chi tiêu ${b.label} đã tới ${b.st.pct}% ngân sách, còn ${fmtYen(b.st.left)}.`} <a href="#/stats"><strong>Xem chi tiêu</strong></a></p>`)}
 
     ${justEnded ? html`<p class="notice">Chuyến <strong>${justEnded.name}</strong> vừa kết thúc. <a href="#/trips/${justEnded.id}?tab=memo"><strong>Xem tổng kết chuyến đi</strong></a></p>` : ''}
 
-    ${nextTrip || nextHoliday || inSeason.length ? html`<section>
-      <div class="section-head"><h2>Dịp sắp tới</h2><a href="#/calendar">Lịch</a></div>
+    ${nextTrip || nextHoliday || inSeason.length || soon.length ? html`<section>
+      <div class="section-head"><h2>Sắp tới</h2><a href="#/calendar">Lịch</a></div>
       <ul class="list">
         ${nextTrip ? html`<li><a class="row" href="#/trips/${nextTrip.id}"><span class="badge g-culture">${icon('bag', 18)}</span><span class="row-main"><span class="row-title">${nextTrip.name}</span><span class="row-meta">${fmtDate(nextTrip.startDate)}</span></span><span class="row-end">${nextTrip.startDate > now ? relDays(nextTrip.startDate, now) : html`<span class="tag hot">đang đi</span>`}</span></a></li>` : ''}
         ${nextHoliday ? html`<li><a class="row" href="#/calendar"><span class="badge off">祝</span><span class="row-main"><span class="row-title">${nextHoliday.vi} <span class="reading">${nextHoliday.ja}</span></span><span class="row-meta">${fmtDate(nextHoliday.date)}</span></span><span class="row-end">${relDays(nextHoliday.date, now)}</span></a></li>` : ''}
+        ${soon.map((s) => html`<li><a class="row" href="${s.charmId ? '#/temple/charms' : '#/temple/reminders'}">
+        <span class="badge ${s.status === 'overdue' ? 'g-shu' : 'off'}">${icon(s.kind === 'omamori' ? 'heart' : 'calendar', 18)}</span>
+        <span class="row-main"><span class="row-title">${s.title}</span>
+        <span class="row-meta">${joinText([s.start === s.end ? fmtDate(s.start) : `${fmtDayMonth(s.start)} – ${fmtDate(s.end)}`, store.get('places', s.placeId)?.name], ' / ')}</span></span>
+        <span class="row-end">${s.status === 'active' || s.status === 'overdue' ? html`<span class="tag ${s.status === 'overdue' ? 'shu' : 'hot'}">${STATUS_LABEL[s.status]}</span>` : relDays(s.start, now)}</span>
+      </a></li>`)}
         ${inSeason.length ? html`<li><a class="row" href="#/seasons"><span class="badge off">季</span><span class="row-main"><span class="row-title">${inSeason.length} nơi của bạn ${inSeason.some((x) => x.active) ? 'đang vào mùa' : 'sắp vào mùa'}</span><span class="row-meta">${joinText(inSeason.slice(0, 3).map((x) => x.place.name))}</span></span>${icon('next', 18)}</a></li>` : ''}
       </ul>
     </section>` : ''}
 
     ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Sao lưu ngay</strong></a></p>` : ''}
 
-    ${soon.length ? html`<section>
-      <div class="section-head"><h2>Sắp tới</h2><a href="#/temple/reminders">Lịch nhắc</a></div>
-      <ul class="list">${soon.map((s) => html`<li><a class="row" href="${s.charmId ? '#/temple/charms' : '#/temple/reminders'}">
-        <span class="badge ${s.status === 'overdue' ? 'g-shu' : 'off'}">${icon(s.kind === 'omamori' ? 'heart' : 'calendar', 18)}</span>
-        <span class="row-main"><span class="row-title">${s.title}</span>
-        <span class="row-meta">${joinText([s.start === s.end ? fmtDate(s.start) : `${fmtDayMonth(s.start)} – ${fmtDate(s.end)}`, store.get('places', s.placeId)?.name], ' / ')}</span></span>
-        <span class="row-end">${s.status === 'active' || s.status === 'overdue' ? html`<span class="tag ${s.status === 'overdue' ? 'shu' : 'hot'}">${STATUS_LABEL[s.status]}</span>` : relDays(s.start, now)}</span>
-      </a></li>`)}</ul>
-    </section>` : ''}
+    <section class="plate pad stack home-map" aria-label="Bản đồ 47 tỉnh">
+      <p>Bạn đã đặt chân tới <strong class="num">${done.size}</strong> trong 47 tỉnh, ghé <strong class="num">${t.places}</strong> địa điểm.</p>
+      ${tileMapSvg(db)}
+      <div class="btn-row"><a class="btn btn-sm" href="#/prefectures">Xem theo tỉnh và vùng</a><a class="btn btn-sm" href="#/stats">Thống kê</a></div>
+    </section>
 
     ${memories.length ? html`<section>
       <div class="section-head"><h2>Ngày này năm xưa</h2></div>
@@ -167,6 +161,9 @@ export function view() {
         </a></li>`;
       })}</ul>
     </section>` : html`<section><ul class="list">${db.places.slice(0, 3).map((p) => placeRow(p, idx))}</ul></section>`}
+
+
+    ${levelCard(db, now)}
   </div>
   <button type="button" class="fab" data-act="add-place">${icon('plus')}<span>Địa điểm</span></button>`;
 

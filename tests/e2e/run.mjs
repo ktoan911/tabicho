@@ -1329,7 +1329,7 @@ try {
     await go('#/home');
     await page.waitForSelector('.level-card');
     assert.match(await text('.level-card'), /Nhiệm vụ tuần \d\/3/);
-    assert.match(await mainText(), /Dịp sắp tới[\s\S]*(Dạo Gion hôm nay|Nara cuối tuần)/);
+    assert.match(await mainText(), /Sắp tới[\s\S]*(Dạo Gion hôm nay|Nara cuối tuần)/);
     await shot('19-home-r2');
   });
 
@@ -1749,6 +1749,33 @@ try {
     await page.click('[data-act=demo-remove]');
     await expectToast(/Đã xoá dữ liệu mẫu/);
     for (const [s, n] of Object.entries(before)) assert.equal(await count(s), n, `kho ${s} sau khi xoá dữ liệu mẫu`);
+  });
+
+  await step('Hướng dẫn: giới thiệu lần đầu, nút dấu hỏi, trang chung, tắt và bật lại', async () => {
+    await page.evaluate(async () => { const s = await import('./src/store.js'); await s.setMeta('guideSeen', {}); });
+    await go('#/places');
+    assert.match(await text('.guide-intro'), /mọi nơi bạn đã đến và muốn đến/);
+    await page.click('.guide-intro [data-act=guide-hide]');
+    await page.waitForSelector('.guide-intro', { state: 'detached' });
+    await go('#/temple/goshuin');
+    await page.click('#topbar [data-act=guide]');
+    const s = sheet();
+    await s.locator('.guide-steps li').first().waitFor();
+    assert.ok(await s.locator('.guide-steps li').count() >= 3);
+    await s.locator('[data-to=ai]').click();
+    await noSheet();
+    assert.equal(await page.evaluate(() => location.hash), '#/ai');
+    await go('#/temple/goshuin');
+    assert.equal(await page.locator('.guide-intro').count(), 0, 'đã đọc hướng dẫn thì không giới thiệu nữa');
+    await go('#/more');
+    await page.click('main a[href="#/guide"]');
+    await page.waitForSelector('[data-act=intro-toggle]');
+    assert.equal(await page.locator('details.group').count(), 35);
+    await page.click('[data-act=intro-toggle]');
+    await page.waitForFunction(() => /Bật lại/.test(document.querySelector('[data-act=intro-toggle]').textContent));
+    await go('#/trips');
+    assert.equal(await page.locator('.guide-intro').count(), 0);
+    await page.evaluate(async () => { const st = await import('./src/store.js'); await st.setMeta('guideOff', false); });
   });
 
   await step('Giao diện tối và bố cục màn hình rộng', async () => {

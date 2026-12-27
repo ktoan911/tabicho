@@ -24,6 +24,7 @@ Lần đầu mở, vào **Khác → Dữ liệu → Nạp dữ liệu mẫu** đ
 
 | Mục | Nội dung |
 | --- | --- |
+| Hướng dẫn | Nút dấu hỏi ở mọi màn hình mở cách dùng của mục đó; **Khác → Hướng dẫn sử dụng** gom tất cả |
 | Trang chủ | Bản đồ 47 tỉnh, "Tôi đang ở đây", thêm từ ảnh, cấp độ và nhiệm vụ tuần, dịp sắp tới, cảnh báo ngân sách, ngày này năm xưa |
 | Địa điểm | Danh sách và bản đồ, 14 loại, danh sách muốn đi, nhiều lượt ghé, ảnh, đánh giá, giá vé, giờ mở cửa, mùa đẹp, lọc theo miễn phí / đang mùa / hoàng hôn / cảnh đêm, so ảnh cùng một nơi qua các mùa, postcard |
 | Chuyến đi | Năm tab cho mỗi chuyến: **Đã ghé**, **Lịch trình** theo giờ (giờ dự kiến và thực tế, cảnh báo đóng cửa và chuyến tàu cuối, phương án dự phòng, dời lịch khi trễ, thời tiết từng ngày), **Chuẩn bị** (checklist theo mẫu, vé và đặt chỗ kèm lịch nhắc), **Chi phí** (ngân sách, dự kiến và thực tế, chia tiền, so sánh cách di chuyển), **Kỷ niệm** (tổng kết, album, bản đồ hành trình, trình chiếu, video, postcard, nhật ký, kể bằng giọng nói) |

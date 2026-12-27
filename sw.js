@@ -4,7 +4,7 @@
 // hãy chạy lại lệnh đó để trình duyệt nhận ra bản mới (unit test sẽ báo nếu quên).
 
 /* stamp:start */
-const VERSION = '878882d3005f';
+const VERSION = '490c2f77c4e7';
 const SHELL = [
   "./",
   "assets/fonts/BeVietnamPro-Bold.woff2",
@@ -38,6 +38,7 @@ const SHELL = [
   "src/lib/geo.js",
   "src/lib/geocode.js",
   "src/lib/goals.js",
+  "src/lib/guides.js",
   "src/lib/holidays.js",
   "src/lib/image.js",
   "src/lib/links.js",
@@ -70,6 +71,7 @@ const SHELL = [
   "src/ui/food-view.js",
   "src/ui/game-view.js",
   "src/ui/goals-view.js",
+  "src/ui/guide.js",
   "src/ui/home.js",
   "src/ui/items.js",
   "src/ui/luck.js",

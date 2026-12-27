@@ -32,6 +32,8 @@ import * as todayAi from './ui/today-ai.js';
 import * as toolsView from './ui/tools-view.js';
 import * as exploreMap from './ui/explore-map.js';
 import * as railView from './ui/rail-view.js';
+import * as guide from './ui/guide.js';
+import { guideKey } from './lib/guides.js';
 
 const TABS = [
   { id: 'home', hash: '#/home', label: 'Trang chủ', icon: 'home' },
@@ -80,6 +82,7 @@ const ROUTES = [
   ['tools', toolsView.view],
   ['explore', exploreMap.view],
   ['rail', railView.view],
+  ['guide', guide.view],
 ];
 
 let current = null; // { key, cleanup }
@@ -109,7 +112,7 @@ function match(segs) {
       if (part.startsWith(':')) params[part.slice(1)] = segs[i];
       else if (part !== segs[i]) ok = false;
     });
-    if (ok) return { fn, params };
+    if (ok) return { fn, params, pattern };
   }
   return null;
 }
@@ -118,12 +121,12 @@ function renderTabs(active) {
   $('#tabbar').innerHTML = html`${TABS.map((t) => html`<a class="tab" href="${t.hash}"${t.id === active ? html` aria-current="page"` : ''}>${icon(t.icon, 22)}<span>${t.label}</span></a>`)}`.s;
 }
 
-function renderTop({ title, back, top }) {
+function renderTop({ title, back, top }, help) {
   $('#topbar').classList.toggle('large', !back);
   $('#topbar').innerHTML = html`
     ${back ? html`<a class="icon-btn" href="${back}" aria-label="Quay lại">${icon('back')}</a>` : ''}
     <h1>${title || APP.name}</h1>
-    <div class="top-actions">${top || ''}</div>`.s;
+    <div class="top-actions">${top || ''}${guide.guideButton(help)}</div>`.s;
   document.title = title ? `${title} — ${APP.name}` : `${APP.name} — ${APP.tagline}`;
 }
 
@@ -157,9 +160,10 @@ async function render({ keepScroll = false } = {}) {
     console.error(err);
   }
   const y = keepScroll ? window.scrollY : scrollPos.get(key) || 0;
-  renderTop(view);
+  const help = found ? guideKey(found.pattern) : null;
+  renderTop(view, help);
   renderTabs(view.tab);
-  main.innerHTML = String(view.body ?? '');
+  main.innerHTML = `${guide.guideIntro(help)}${view.body ?? ''}`;
   // Thanh thẻ dài hơn màn hình: đưa thẻ đang chọn vào giữa
   const tab = $('.tabs [aria-current]', main);
   if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - (tab.parentElement.clientWidth - tab.offsetWidth) / 2;
