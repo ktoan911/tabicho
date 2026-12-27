@@ -52,6 +52,7 @@ Tuyến hành hương có sẵn: Shikoku 88, Saigoku 33, Bandō 33, Chichibu 34,
 
 AI dùng để:
 
+- **Trợ lý làm theo lệnh** (Khác → Trợ lý AI): gõ lệnh hoặc gửi tối đa 12 ảnh một lần. Gửi ảnh goshuin (một ảnh có thể có nhiều dấu) thì trợ lý đọc tên chùa, ngày viết rồi tự thêm địa điểm, lượt ghé và goshuin. Trợ lý thêm, sửa, xoá được hầu hết dữ liệu trong sổ: địa điểm, lượt ghé, sưu tập, sổ goshuincho, omikuji, omamori, lịch nhắc, chuyến đi (lịch trình, checklist, vé, khoản chi), món ăn, lễ hội, chuyến tàu, ga, mục tiêu, hành hương, lộ trình trong ngày và vài cài đặt. Mỗi lượt có nút **Hoàn tác** (tới khi đóng app); xoá thì luôn hỏi lại.
 - **Hôm nay đi đâu?** Lập lịch trình theo thời gian rảnh, ngân sách, sở thích, thời tiết và những nơi bạn từng chấm điểm cao; có chế độ ưu tiên chỗ ít người biết và chuyến đi bất ngờ. Lưu được thành chuyến đi.
 - Đọc chữ trên goshuin và omikuji, nhận diện địa điểm từ ảnh, dịch biển giới thiệu, đọc hoá đơn.
 - Trích địa điểm từ một bài viết bạn dán vào, tìm nơi tương tự những nơi bạn thích.

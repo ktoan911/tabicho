@@ -154,11 +154,86 @@ export async function remove(store, id) {
   for (const [s, list] of putByStore) ops.push({ store: s, put: list });
   if (photoIds.length) ops.push({ store: 'photos', del: photoIds });
 
+  if (trash) for (const pid of photoIds) trash.push(await getPhoto(pid));
   await idb.write(ops);
   for (const [s, ids] of dels) removeLocal(s, ids);
   for (const [s, r] of puts) upsertLocal(s, r);
   for (const pid of photoIds) revokePhoto(pid);
   emit();
+}
+
+// ---- hoàn tác một loạt thay đổi ----
+
+let trash = null; // khi đang theo dõi: nơi giữ ảnh vừa bị xoá để có thể trả lại
+
+/**
+ * Chạy `fn` và ghi lại mọi bản ghi mà nó thêm, sửa, xoá.
+ * @param {() => Promise<void>} fn
+ * @returns {Promise<() => Promise<number>>} hàm hoàn tác; trả về số mục được giữ nguyên vì đã bị sửa sau đó
+ */
+export async function track(fn) {
+  const before = Object.fromEntries(DATA_STORES.map((s) => [s, new Map(maps[s])]));
+  const metaBefore = meta;
+  const photos = [];
+  trash = photos;
+  const diff = () => {
+    const out = [];
+    for (const s of DATA_STORES) {
+      for (const id of new Set([...before[s].keys(), ...maps[s].keys()])) {
+        const a = before[s].get(id);
+        const b = maps[s].get(id);
+        if (a !== b) out.push({ store: s, id, a, b });
+      }
+    }
+    return out;
+  };
+  const undoOf = (changes, metaKeys, metaAfter) => async () => {
+    let kept = 0;
+    const ops = [];
+    const back = [];
+    for (const c of changes) {
+      if (maps[c.store].get(c.id) !== c.b) {
+        kept++;
+        continue;
+      }
+      back.push(c);
+      ops.push(c.a ? { store: c.store, put: c.a } : { store: c.store, del: c.id });
+    }
+    const metaBack = metaKeys.filter((k) => meta[k] === metaAfter[k]);
+    kept += metaKeys.length - metaBack.length;
+    for (const k of metaBack) ops.push(k in metaBefore ? { store: 'meta', put: { key: k, value: metaBefore[k] } } : { store: 'meta', del: k });
+    const restore = photos.filter(Boolean);
+    if (restore.length) ops.push({ store: 'photos', put: restore });
+    await idb.write(ops);
+    const added = [];
+    for (const c of back) {
+      if (c.a) upsertLocal(c.store, c.a);
+      else removeLocal(c.store, [c.id]);
+      const old = new Set(c.a?.photoIds || []);
+      added.push(...(c.b?.photoIds || []).filter((id) => !old.has(id)));
+    }
+    const nextMeta = { ...meta };
+    for (const k of metaBack) {
+      if (k in metaBefore) nextMeta[k] = metaBefore[k];
+      else delete nextMeta[k];
+    }
+    meta = nextMeta;
+    const used = referencedPhotoIds();
+    await deletePhotos(added.filter((id) => !used.has(id)));
+    emit();
+    return kept;
+  };
+  const snapshotUndo = () => undoOf(diff(), Object.keys({ ...metaBefore, ...meta }).filter((k) => metaBefore[k] !== meta[k]), meta);
+  try {
+    await fn();
+  } catch (err) {
+    // Hỏng giữa chừng: trả lại như cũ rồi mới báo lỗi.
+    trash = null;
+    await snapshotUndo()().catch(() => {});
+    throw err;
+  }
+  trash = null;
+  return snapshotUndo();
 }
 
 // ---- meta (cài đặt và trạng thái nhỏ) ----

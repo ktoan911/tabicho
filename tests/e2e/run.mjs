@@ -143,6 +143,7 @@ await ctx.route('https://overpass-api.de/**', (r) => {
   ] }) });
 });
 const speechCalls = [];
+const assistantScript = []; // câu trả lời dựng sẵn cho trợ lý, lấy lần lượt
 await ctx.route('https://api.deepinfra.com/**', async (r) => {
   const req = r.request();
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
@@ -164,7 +165,13 @@ await ctx.route('https://api.deepinfra.com/**', async (r) => {
   if (aiMode === '401') return r.fulfill({ status: 401, contentType: 'application/json', headers: cors, body: JSON.stringify({ error: { message: 'Invalid token' } }) });
   const sys = typeof body.messages[0].content === 'string' ? body.messages[0].content : '';
   let content = 'OK';
-  if (/goshuin \(御朱印/.test(sys)) content = JSON.stringify({ place_name: '清水寺', place_reading: 'Kiyomizu-dera', place_type: 'temple', date_text: '令和七年十一月三日', center_text: '大悲閣', other_text: ['奉拝'], explain_vi: 'Đại Bi Các, điện thờ Quan Âm.', confidence: 0.82 });
+  if (/read a photo that a traveller/.test(sys)) content = JSON.stringify({ kind: 'goshuin', summary_vi: 'Trang sổ goshuin', goshuin: [
+    { place_name: '六波羅蜜寺', place_reading: 'Rokuharamitsu-ji', place_type: 'temple', prefecture_code: 26, date_text: '令和七年十一月三日', center_text: '六波羅堂', confidence: 0.9 },
+    { place_name: '清水寺', place_type: 'temple', prefecture_code: 26, date_text: null, center_text: '大悲閣', confidence: 0.4 },
+  ] });
+  else if (/trợ lý trong một app sổ tay/.test(sys) && assistantScript.length) content = JSON.stringify(assistantScript.shift());
+  else if (/trợ lý trong một app sổ tay/.test(sys)) content = 'Theo sổ của bạn, bạn đã đến 清水寺.';
+  else if (/goshuin \(御朱印/.test(sys)) content = JSON.stringify({ place_name: '清水寺', place_reading: 'Kiyomizu-dera', place_type: 'temple', date_text: '令和七年十一月三日', center_text: '大悲閣', other_text: ['奉拝'], explain_vi: 'Đại Bi Các, điện thờ Quan Âm.', confidence: 0.82 });
   else if (/omikuji/.test(sys)) content = '```json\n' + JSON.stringify({ result: 'suekichi', result_text: '末吉', summary_vi: 'Vận đang lên chậm, cần kiên nhẫn.', sections: [{ label_ja: '願望', label_vi: 'Ước nguyện', text_vi: 'Sẽ thành nếu không vội.' }], advice_vi: 'Bền bỉ.' }) + '\n```';
   else if (/fill in a record about a place/.test(sys)) content = JSON.stringify({ known: true, name_ja: '金閣寺', reading: 'Kinkaku-ji', category: 'temple', prefecture_code: 26, city: '京都市北区', description_vi: 'Chùa Vàng bên hồ Kyōko-chi.', sect: '臨済宗相国寺派', deity: '聖観世音菩薩', benefits: null, tags: ['di sản thế giới'], confidence: 0.95 });
   else if (/suggest real places/.test(sys)) content = JSON.stringify({ ideas: [{ name_ja: '東大寺', reading: 'Tōdai-ji', category: 'temple', prefecture_code: 29, city: '奈良市', why_vi: 'Đại Phật và hươu Nara.', stay_min: 90 }, { name_ja: '春日大社', reading: 'Kasuga Taisha', category: 'shrine', prefecture_code: 29, city: '奈良市', why_vi: 'Đèn lồng đá.', stay_min: 60 }] });
@@ -185,7 +192,6 @@ await ctx.route('https://api.deepinfra.com/**', async (r) => {
   ] });
   else if (/nhật ký du lịch/.test(sys)) content = 'Buổi sáng ở 清水寺 trời trong, chúng tôi đi rất sớm.';
   else if (/tổng kết một năm/.test(sys)) content = '<think>đếm số</think>Một năm nhiều dấu chân của bạn.';
-  else if (/trợ lý trong một app sổ tay/.test(sys)) content = 'Theo sổ của bạn, bạn đã đến 清水寺.';
   return r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ model: body.model, choices: [{ message: { role: 'assistant', content } }], usage: { prompt_tokens: 12, completion_tokens: 8 } }) });
 });
 
@@ -843,6 +849,73 @@ try {
     await sheet().locator('[data-act=yes]').click().catch(() => {});
     await noSheet();
     assert.ok(await page.evaluate(async () => (await import('./src/store.js')).findPlaceByName('東大寺')?.wish));
+  });
+
+  await step('Trợ lý làm theo lệnh: nhiều ảnh goshuin, sửa lỗi, tra cứu, xoá có hỏi, hoàn tác', async () => {
+    const counts = () => page.evaluate(async () => {
+      const st = await import('./src/store.js');
+      const db = await import('./src/db.js');
+      return { places: st.all('places').length, visits: st.all('visits').length, items: st.all('items').length, trips: st.all('trips').length, photos: (await db.getAllKeys('photos')).length };
+    });
+    const say = async (q) => { await page.fill('textarea[name=q]', q); await page.press('textarea[name=q]', 'Enter'); await page.waitForSelector('.msg.pending', { state: 'detached' }); };
+    const before = await counts();
+    await go('#/ai');
+    await page.setInputFiles('.chat-input input[type=file]', [await makeJpeg(page, { exif: true, label: 'A' }), await makeJpeg(page, { label: 'B' })]);
+    await page.waitForFunction(() => document.querySelectorAll('.ai-queue .ai-thumb').length === 2);
+    const kept = { place: { name: '六波羅蜜寺', reading: 'Rokuharamitsu-ji', category: 'temple', pref: 26 }, date: '2025-11-03', title: '六波羅堂', photos: [1] };
+    assistantScript.push(
+      { say: '', actions: [{ op: 'add', type: 'item', data: { ...kept, date: '2099-01-01' } }] },
+      { say: 'Xong hai dấu.', actions: [{ op: 'add', type: 'item', data: kept }, { op: 'add', type: 'item', data: { place: '清水寺', title: 'dấu mới', photos: [1] } }] },
+    );
+    await say('thêm các chùa này');
+    await page.waitForSelector('.ai-card .ai-card-head');
+    assert.match(await text('.ai-card'), /địa điểm: 六波羅蜜寺[\s\S]*tạm ghi ngày chụp 0?3\/11\/2025[\s\S]*清水寺 nhưng không chắc/);
+    const photoCall = aiCalls.find((c) => /read a photo that a traveller/.test(c.body.messages[0].content));
+    assert.equal(photoCall.body.model, 'Qwen/Qwen3-VL-235B-A22B-Instruct');
+    assert.match(aiCalls.at(-2).body.messages.at(-1).content, /ẢNH ĐÃ ĐỌC: .*六波羅蜜寺/);
+    assert.match(aiCalls.at(-1).body.messages.at(-1).content, /CHƯA LƯU GÌ[\s\S]*tương lai/);
+    const after = await counts();
+    assert.deepEqual([after.places - before.places, after.items - before.items, after.photos - before.photos], [1, 2, 2]);
+    await shot('11b-assistant-done');
+    await page.click('.ai-card [data-act=undo]');
+    await expectToast(/Đã hoàn tác/);
+    assert.deepEqual(await counts(), before);
+
+    assistantScript.push(
+      { say: '', find: [{ type: 'place', q: '八坂' }] },
+      { say: 'Đã tạo.', actions: [{ op: 'add', type: 'trip', as: 'n1', data: { name: 'Chuyến AI', startDate: '2027-02-06' } }, { op: 'add', type: 'schedule', data: { trip: 'n1', start: '09:00', place: '八坂神社' } }] },
+    );
+    await say('tạo chuyến đi');
+    assert.match(aiCalls.at(-1).body.messages.at(-1).content, /KẾT QUẢ TRA CỨU: .*八坂神社/);
+    assert.equal((await counts()).trips, before.trips + 1);
+
+    const ref = /"id":"(t\d+)","ten":"Chuyến AI"/;
+    assistantScript.push({ say: '' });
+    await say('x');
+    const id = ref.exec(aiCalls.at(-1).body.messages[0].content)[1];
+    assistantScript.push({ say: 'Đã xoá.', actions: [{ op: 'delete', type: 'trip', id }] });
+    await page.fill('textarea[name=q]', 'xoá chuyến AI');
+    await page.press('textarea[name=q]', 'Enter');
+    await sheet().locator('[data-act=no]').click();
+    await page.waitForSelector('.msg.pending', { state: 'detached' });
+    assert.equal((await counts()).trips, before.trips + 1, 'không đồng ý thì không xoá');
+    assistantScript.push({ say: 'Đã xoá.', actions: [{ op: 'delete', type: 'trip', id }] });
+    await page.fill('textarea[name=q]', 'xoá chuyến AI');
+    await page.press('textarea[name=q]', 'Enter');
+    assert.match(await sheet().innerText(), /chuyến đi: Chuyến AI/);
+    await sheet().locator('[data-act=yes]').click();
+    await page.waitForSelector('.msg.pending', { state: 'detached' });
+    assert.deepEqual(await counts(), before);
+
+    assistantScript.push({ say: 'Mình đã thêm rồi nhé.', actions: [] });
+    await say('thêm đi');
+    assert.match(await text('.ai-card:last-child'), /Chưa có gì được lưu/);
+    assistantScript.push({ say: 'Mở mục tiêu.', open: 'goals' });
+    await page.fill('textarea[name=q]', 'mở mục tiêu');
+    await page.press('textarea[name=q]', 'Enter');
+    await page.waitForFunction(() => location.hash === '#/goals');
+    await go('#/ai');
+    await page.click('#topbar [data-act=clear]');
   });
 
   // ================= Đợt hai =================

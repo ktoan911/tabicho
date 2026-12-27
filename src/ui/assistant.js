@@ -1,35 +1,230 @@
-// Trợ lý AI: hỏi đáp trên chính dữ liệu du lịch của người dùng.
+// Trợ lý AI: hỏi đáp và làm theo lệnh trên chính dữ liệu của người dùng, nhận cả ảnh.
 
 import { html, icon, $ } from '../dom.js';
-import { compactSnapshot, assistantMessages, ASSISTANT_STARTERS } from '../lib/ai-prompts.js';
-import { chat } from '../lib/ai.js';
+import { compactSnapshot, assistantMessages, assistantResult, photoPrompt, photoResult, photosNote, ASSISTANT_STARTERS } from '../lib/ai-prompts.js';
+import { createRefs, planActions, recentRecords, runFind, SCREENS } from '../lib/ai-actions.js';
+import { chat, chatJson } from '../lib/ai.js';
 import { allRoutes } from '../lib/routes.js';
+import { today } from '../lib/dates.js';
+import { sortByDistance, hasPos } from '../lib/geo.js';
+import { importImage, toDataUrl } from '../lib/image.js';
+import { searchPlaces } from '../lib/geocode.js';
 import * as store from '../store.js';
-import { rerender } from './core.js';
+import { rerender, toast, confirmDialog, reportError, busy } from './core.js';
 import { aiCfg, aiOn, AI_PRIVACY } from './ai-ui.js';
 
-// Hội thoại chỉ giữ trong phiên làm việc, không lưu xuống máy.
-const convo = [];
+const MAX_PHOTOS = 12;
+const MAX_ROUNDS = 5;
+
+// Hội thoại, ảnh đính kèm và mã ngắn chỉ giữ trong phiên làm việc, không lưu xuống máy.
+let convo = []; // {role, content (gửi cho AI), show, photos?: number[], card?}
+let refs = createRefs();
+let photos = new Map(); // số ảnh → {img, url, near, result, error}
+let queue = []; // số ảnh đang chờ gửi
+let draft = '';
 let pending = null; // AbortController khi đang chờ trả lời
+let status = '';
+
+const setStatus = (s) => {
+  status = s;
+  const el = $('.msg.pending');
+  if (el) el.textContent = s;
+};
+
+async function attach(files) {
+  const room = MAX_PHOTOS - queue.length;
+  if (files.length > room) toast(`Mỗi lần gửi tối đa ${MAX_PHOTOS} ảnh.`);
+  for (const file of files.slice(0, Math.max(0, room))) {
+    try {
+      const img = await importImage(file);
+      const no = photos.size + 1;
+      const near = hasPos(img) ? sortByDistance(store.all('places'), img).filter((x) => x.km <= 0.4).slice(0, 3).map((x) => ({ id: refs.of('places', x.item.id), name: x.item.name })) : [];
+      photos.set(no, { img, url: URL.createObjectURL(img.thumb), near: near.length ? near : null, result: null, error: null });
+      queue.push(no);
+    } catch (err) {
+      reportError(err);
+    }
+  }
+  rerender();
+}
+
+/** Đọc các ảnh bằng model nhìn ảnh, ba ảnh một lúc. */
+async function readPhotos(list, command, signal) {
+  let next = 0;
+  let done = 0;
+  const label = () => setStatus(list.length > 1 ? `Đang đọc ảnh ${Math.min(done + 1, list.length)}/${list.length}…` : 'Đang đọc ảnh…');
+  label();
+  const worker = async () => {
+    while (next < list.length) {
+      const p = photos.get(list[next++]);
+      try {
+        p.result = photoResult((await chatJson(aiCfg(), { ...photoPrompt(await toDataUrl(p.img.blob, 1600, 0.85), command), signal })).data);
+        p.error = null;
+      } catch (err) {
+        if (err?.code === 'aborted') throw err;
+        p.error = err;
+      }
+      done++;
+      if (done < list.length) label();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  const failed = list.filter((n) => photos.get(n).error);
+  if (failed.length === list.length) throw photos.get(failed[0]).error;
+  return photosNote(list.map((no) => {
+    const p = photos.get(no);
+    return { no, takenAt: p.img.takenAt, near: p.near, result: p.result, error: p.error };
+  }));
+}
+
+const marksOf = (rec) => (rec.photoIds || []).filter((id) => String(id).startsWith('@photo:')).map((id) => Number(id.slice(7)));
+
+/** Ghi kế hoạch xuống kho. Trả về hàm hoàn tác, hoặc null nếu người dùng không đồng ý xoá. */
+async function commit(plan) {
+  const shown = plan.dels.filter((d) => !d.silent);
+  if (shown.length) {
+    const names = shown.slice(0, 12).map((d) => `• ${d.label}`).join('\n');
+    if (!(await confirmDialog(`Xoá ${shown.length} mục sau?\n${names}${shown.length > 12 ? `\n… và ${shown.length - 12} mục nữa` : ''}`, { ok: 'Xoá', danger: true }))) return null;
+  }
+  return store.track(async () => {
+    const entries = [];
+    for (const [name, rec] of plan.puts) {
+      let out = rec;
+      if (marksOf(rec).length) {
+        const photoIds = [];
+        // Mỗi bản ghi giữ bản ảnh riêng, để xoá một goshuin không làm mất ảnh của goshuin khác trong cùng khung hình.
+        for (const id of rec.photoIds) photoIds.push(String(id).startsWith('@photo:') ? await store.addPhoto(photos.get(Number(id.slice(7))).img) : id);
+        out = { ...rec, photoIds };
+      }
+      entries.push([name, out]);
+    }
+    if (entries.length) await store.saveMany(entries);
+    for (const d of plan.dels) if (d.store) await store.remove(d.store, d.id);
+    for (const [key, value] of Object.entries(plan.meta)) await store.setMeta(key, value);
+  });
+}
+
+/** Nhắc người dùng đối chiếu những tên chùa AI đọc không chắc. */
+function doubts(plan) {
+  const used = new Set(plan.puts.filter(([s]) => s === 'items').flatMap(([, r]) => marksOf(r)));
+  return [...used].sort((a, b) => a - b).flatMap((n) => (photos.get(n)?.result?.goshuin || []).filter((g) => g.placeName && g.confidence < 0.6).map((g) => `Ảnh ${n}: AI đọc là ${g.placeName} nhưng không chắc, hãy đối chiếu với ảnh.`));
+}
 
 async function send(text) {
   const q = text.trim();
-  if (!q || pending) return;
-  convo.push({ role: 'user', content: q });
+  if ((!q && !queue.length) || pending) return;
+  const mine = queue;
+  queue = [];
+  draft = '';
+  const userMsg = { role: 'user', content: q || '(gửi ảnh, không kèm lời)', show: q, photos: mine };
+  convo.push(userMsg);
   pending = new AbortController();
+  const { signal } = pending;
+  const session = convo;
+  status = 'Đang nghĩ…';
   rerender();
   try {
-    const db = store.snapshot();
-    const snap = compactSnapshot(db, allRoutes(db.routes));
-    const res = await chat(aiCfg(), { messages: assistantMessages(snap, convo), maxTokens: 1000, temperature: 0.4, signal: pending.signal });
-    convo.push({ role: 'assistant', content: res.text });
+    if (mine.length) {
+      userMsg.content = `${userMsg.content}\n\n${await readPhotos(mine, q, signal)}`;
+      setStatus('Đang nghĩ…');
+    }
+    const inner = []; // các lượt tra cứu và sửa lỗi, chỉ dùng trong lần trả lời này
+    let retried = false;
+    for (let round = 1; round <= MAX_ROUNDS; round++) {
+      const db = store.snapshot();
+      const snap = compactSnapshot(db, allRoutes(db.routes), { refOf: refs.of });
+      const messages = [...assistantMessages(snap, session, { recent: recentRecords(db, refs, { now: today() }) }), ...inner];
+      const res = await chat(aiCfg(), { messages, json: true, maxTokens: 8000, temperature: 0.2, timeoutMs: 180000, signal });
+      const r = assistantResult(res.text);
+      const last = round === MAX_ROUNDS;
+      if (r.find.length && !r.actions.length && !last) {
+        setStatus('Đang tra trong sổ…');
+        inner.push({ role: 'assistant', content: res.text }, { role: 'user', content: `KẾT QUẢ TRA CỨU: ${JSON.stringify(r.find.map((f) => runFind(f, db, refs))).slice(0, 24000)}` });
+        continue;
+      }
+      const plan = r.actions.length ? planActions(r.actions, { db, refs, uid: store.uid, today: today(), photos: new Map([...photos].map(([n, p]) => [n, { date: p.img.takenAt }])) }) : null;
+      if (plan?.errors.length && !retried && !last) {
+        retried = true;
+        setStatus('Đang sửa lại vài chỗ…');
+        inner.push({ role: 'assistant', content: res.text }, { role: 'user', content: `CHƯA LƯU GÌ vì có lỗi:\n${plan.errors.join('\n')}\nGửi lại TOÀN BỘ actions đã sửa. Việc nào thiếu thông tin thì bỏ ra và hỏi người dùng trong "say".` });
+        continue;
+      }
+      const msg = { role: 'assistant', show: r.say, card: null };
+      let saved = [];
+      if (plan && (plan.puts.length || plan.dels.length || Object.keys(plan.meta).length)) {
+        const warnings = [...plan.warnings, ...doubts(plan)];
+        const undo = await commit(plan);
+        if (undo) {
+          const lines = [...plan.lines, ...plan.dels.filter((d) => !d.silent).map((d) => ({ verb: 'Xoá', label: d.label }))];
+          saved = lines.map((l) => `${l.verb} ${l.label}`);
+          msg.card = { lines, warnings, errors: plan.errors, undos: [undo], newPlaces: plan.newPlaces, state: 'done' };
+        } else msg.show = 'Đã huỷ. Chưa có gì thay đổi.';
+      } else if (plan) {
+        msg.card = { lines: [], warnings: plan.warnings, errors: plan.errors, undos: [], newPlaces: [], state: 'none' };
+      } else if (/^(ok[,.]?\s*)?((mình|tôi|em)\s+)?đã\s+(thêm|ghi|lưu|xo[áa]|xóa|sửa|tạo|đổi|cập nhật)/i.test(r.say)) {
+        msg.card = { lines: [], warnings: ['Chưa có gì được lưu ở lượt này. Hãy nhắc lại yêu cầu cụ thể hơn.'], errors: [], undos: [], newPlaces: [], state: 'none' };
+      }
+      msg.content = JSON.stringify({ say: msg.show, actions: [], da_luu: saved, loi: msg.card?.errors });
+      session.push(msg);
+      if (r.open && SCREENS[r.open] && session === convo) location.hash = `#/${r.open}`;
+      break;
+    }
   } catch (err) {
-    if (err?.code !== 'aborted') convo.push({ role: 'error', content: err?.message || 'Đã có lỗi khi gọi AI.' });
+    if (err?.code !== 'aborted') session.push({ role: 'error', show: err?.message || 'Đã có lỗi khi gọi AI.' });
+    // Gửi hỏng thì trả lời và ảnh về ô nhập để thử lại, khỏi phải chọn ảnh lần nữa.
+    if (session === convo) {
+      queue = [...mine, ...queue];
+      draft = draft || q;
+    }
   } finally {
-    pending = null;
+    if (pending?.signal === signal) pending = null;
     rerender();
   }
 }
+
+async function undo(card) {
+  let kept = 0;
+  while (card.undos.length) kept += await card.undos.pop()();
+  card.state = 'undone';
+  convo.push({ role: 'user', content: '(Người dùng đã bấm hoàn tác lượt lưu vừa rồi.)', hidden: true });
+  toast(kept ? `Đã hoàn tác. ${kept} mục bạn đã sửa sau đó được giữ nguyên.` : 'Đã hoàn tác.');
+  rerender();
+}
+
+const key = (s) => String(s || '').normalize('NFKC').replace(/\s/g, '');
+
+/** Tìm toạ độ cho các nơi vừa tạo; chỉ nhận kết quả trùng tên và không mơ hồ giữa các tỉnh. */
+async function locateNew(card) {
+  const entries = [];
+  let missed = 0;
+  for (const id of card.newPlaces) {
+    const p = store.get('places', id);
+    if (!p || hasPos(p)) continue;
+    const hits = (await searchPlaces([p.name, p.city].filter(Boolean).join(' '), { limit: 8 })).filter((h) => key(h.name) === key(p.name) && (!p.pref || h.pref === p.pref));
+    if (!hits.length || new Set(hits.map((h) => h.pref)).size > 1) missed++;
+    else entries.push(['places', { ...store.get('places', id), lat: hits[0].lat, lng: hits[0].lng, pref: p.pref || hits[0].pref, city: p.city || hits[0].city }]);
+  }
+  if (entries.length) card.undos.push(await store.track(() => store.saveMany(entries)));
+  card.newPlaces = [];
+  toast(`Đã đặt vị trí ${entries.length} nơi.${missed ? ` ${missed} nơi chưa tìm được chắc chắn, hãy mở địa điểm để tự đặt.` : ''}`, { ms: 5000 });
+  rerender();
+}
+
+function cardView(card, i) {
+  const unplaced = card.newPlaces.filter((id) => store.get('places', id) && !hasPos(store.get('places', id))).length;
+  return html`<div class="ai-card${card.state === 'undone' ? ' is-undone' : ''}">
+    ${card.lines.length ? html`<p class="ai-card-head">${icon(card.state === 'undone' ? 'back' : 'check', 18)}<span>${card.state === 'undone' ? 'Đã hoàn tác' : `Đã làm ${card.lines.length} việc`}</span></p>
+      <ul>${card.lines.map((l) => html`<li><span class="verb">${l.verb}</span> ${l.href && card.state !== 'undone' ? html`<a href="${l.href}">${l.label}</a>` : l.label}</li>`)}</ul>` : ''}
+    ${card.warnings.map((w) => html`<p class="ai-card-note">${w}</p>`)}
+    ${card.errors.length ? html`<p class="ai-card-note late">Chưa làm được: ${card.errors.map((e) => e.replace(/^\d+\. /, '')).join('; ')}</p>` : ''}
+    ${card.state === 'done' ? html`<div class="btn-row">
+      ${card.undos.length ? html`<button type="button" class="btn btn-sm" data-act="undo" data-i="${i}">Hoàn tác</button>` : ''}
+      ${unplaced ? html`<button type="button" class="btn btn-sm" data-act="locate-new" data-i="${i}">${icon('pin', 16)}<span>Đặt vị trí ${unplaced} nơi mới</span></button>` : ''}
+    </div>` : ''}
+  </div>`;
+}
+
+const thumb = (n) => html`<span class="ai-thumb"><img src="${photos.get(n)?.url || ''}" alt="Ảnh ${n}"><b>${n}</b></span>`;
 
 export function view() {
   const ready = aiOn();
@@ -39,18 +234,22 @@ export function view() {
         <p>Nhập API key DeepInfra của bạn trong Cài đặt. Key chỉ lưu trên máy này.</p>
         <a class="btn btn-primary" href="#/settings">${icon('gear', 18)}<span>Mở Cài đặt</span></a>
       </div>
-    </div>` : html`<div class="stack">
+    </div>` : html`<div class="stack ai-screen">
       ${convo.length ? html`<div class="chat" id="chat" aria-live="polite">
-        ${convo.map((m) => html`<div class="msg ${m.role}">${m.content}</div>`)}
-        ${pending ? html`<div class="msg assistant pending">Đang nghĩ…</div>` : ''}
+        ${convo.map((m, i) => (m.hidden ? '' : html`${m.photos?.length ? html`<div class="msg-photos">${m.photos.map(thumb)}</div>` : ''}
+          ${m.show ? html`<div class="msg ${m.role}">${m.show}</div>` : ''}${m.card ? cardView(m.card, i) : ''}`))}
+        ${pending ? html`<div class="msg assistant pending">${status}</div>` : ''}
       </div>` : html`<div class="stack">
-        <p class="lede">Hỏi về những nơi bạn đã đi, nhờ đếm, so sánh, hoặc xin gợi ý cho chuyến tới. Trợ lý đọc bản tóm tắt dữ liệu trong sổ của bạn.</p>
-        <div class="starters">${ASSISTANT_STARTERS.map((s) => html`<button type="button" class="btn" style="justify-content:flex-start;text-align:left" data-act="starter">${s}</button>`)}</div>
+        <p class="lede">Ra lệnh hoặc hỏi. Trợ lý thêm, sửa, xoá được mọi thứ trong sổ: địa điểm, goshuin, chuyến đi, chi tiêu, món ăn, lịch nhắc…</p>
+        <label class="ai-drop">${icon('camera', 24)}<span><strong>Gửi ảnh goshuin</strong><small>Chọn nhiều ảnh cùng lúc, trợ lý đọc tên chùa, ngày rồi tự thêm vào sổ.</small></span><input type="file" accept="image/*" multiple class="sr" data-change="attach"></label>
+        <div class="starters">${ASSISTANT_STARTERS.map((s) => html`<button type="button" class="btn" data-act="starter">${s}</button>`)}</div>
       </div>`}
       <form class="chat-input" data-submit="send">
-        <textarea name="q" rows="1" placeholder="Hỏi trợ lý…" aria-label="Câu hỏi" data-input="grow"${pending ? html` disabled` : ''}></textarea>
+        ${queue.length && !pending ? html`<div class="ai-queue">${queue.map((n) => html`<span class="ai-thumb"><img src="${photos.get(n).url}" alt="Ảnh ${n}"><button type="button" data-act="unattach" data-n="${n}" aria-label="Bỏ ảnh ${n}">${icon('x', 14)}</button></span>`)}</div>` : ''}
+        <label class="icon-btn" aria-label="Đính kèm ảnh">${icon('camera', 22)}<input type="file" accept="image/*" multiple class="sr" data-change="attach"${pending ? html` disabled` : ''}></label>
+        <textarea name="q" rows="1" placeholder="${queue.length ? 'Ví dụ: thêm các chùa này vào sổ' : 'Hỏi hoặc ra lệnh…'}" aria-label="Câu hỏi hoặc lệnh" data-input="grow"${pending ? html` disabled` : ''}>${draft}</textarea>
         ${pending ? html`<button type="button" class="btn" data-act="stop">Dừng</button>`
-          : html`<button type="submit" class="btn btn-primary" aria-label="Gửi">${icon('nav', 18)}</button>`}
+          : html`<button type="submit" class="btn btn-primary" aria-label="Gửi">${icon('up', 20)}</button>`}
       </form>
       <p class="ai-note">${AI_PRIVACY} Trợ lý không truy cập internet nên có thể sai về giờ mở cửa hay giá vé.</p>
     </div>`;
@@ -62,19 +261,29 @@ export function view() {
     top: convo.length ? html`<button type="button" class="icon-btn" data-act="clear" aria-label="Xoá hội thoại">${icon('trash')}</button>` : '',
     body,
     actions: {
-      send: (form) => {
-        const text = form.elements.q.value;
-        form.elements.q.value = '';
-        return send(text);
-      },
+      send: (form) => send(form.elements.q.value),
       starter: (el) => send(el.textContent),
+      attach: (el) => attach([...el.files]),
+      unattach: (el) => {
+        queue = queue.filter((n) => n !== Number(el.dataset.n));
+        rerender();
+      },
+      undo: (el) => busy(el, () => undo(convo[Number(el.dataset.i)].card)),
+      'locate-new': (el) => busy(el, () => locateNew(convo[Number(el.dataset.i)].card)),
       stop: () => pending?.abort(),
       clear: () => {
         pending?.abort();
-        convo.length = 0;
+        pending = null;
+        convo = [];
+        refs = createRefs();
+        for (const p of photos.values()) URL.revokeObjectURL(p.url);
+        photos = new Map();
+        queue = [];
+        draft = '';
         rerender();
       },
       grow: (el) => {
+        draft = el.value;
         el.style.height = 'auto';
         el.style.height = `${Math.min(140, el.scrollHeight)}px`;
       },
@@ -89,7 +298,7 @@ export function view() {
       };
       input?.addEventListener('keydown', onKey);
       // Cuộn tới tin nhắn mới nhất.
-      const last = root.querySelector('.chat .msg:last-child');
+      const last = root.querySelector('.chat > :last-child');
       if (last) requestAnimationFrame(() => last.scrollIntoView({ block: 'end' }));
       return () => input?.removeEventListener('keydown', onKey);
     },

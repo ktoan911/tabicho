@@ -4,7 +4,7 @@
 // hãy chạy lại lệnh đó để trình duyệt nhận ra bản mới (unit test sẽ báo nếu quên).
 
 /* stamp:start */
-const VERSION = '68bb43f37176';
+const VERSION = '1a4c4b53d64d';
 const SHELL = [
   "./",
   "assets/fonts/BeVietnamPro-Bold.woff2",
@@ -23,6 +23,7 @@ const SHELL = [
   "src/data/routes.js",
   "src/db.js",
   "src/dom.js",
+  "src/lib/ai-actions.js",
   "src/lib/ai-prompts.js",
   "src/lib/ai.js",
   "src/lib/backup.js",
