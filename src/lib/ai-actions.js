@@ -4,21 +4,14 @@
 // giá trị theo danh mục cho phép rồi lập KẾ HOẠCH (bản ghi cần lưu, cần xoá). Giao diện mới là nơi
 // ghi kế hoạch xuống kho, hỏi lại khi xoá và cho hoàn tác. Thuần tính toán, không đụng DOM hay IndexedDB.
 
-import {
-  CATEGORIES, KINDS, WRITTEN, LIMITED_TYPES, FORTUNES, CHARM_TYPES, REMINDER_KINDS, EXPENSE_TYPES, category,
-} from '../models.js';
+import { CATEGORIES, KINDS, WRITTEN, LIMITED_TYPES, EXPENSE_TYPES, category } from '../models.js';
 import { isYmd, fmtDate, addDays } from './dates.js';
-import { parseDayMonth, showDayMonth } from './daymonth.js';
 import { normalize, fmtYen } from './text.js';
-import { THEMES, EVENT_TYPES } from './seasons.js';
 import { FOOD_KINDS } from './food.js';
-import { PASS_TYPES, stationKey as railKey } from './rail.js';
-import { GOAL_SOURCES } from './goals.js';
-import { ENTRY_TYPES, BOOKING_TYPES } from './timeline.js';
-import { pageConflict } from './collection.js';
-import { findRoute, allRoutes, stationKey } from './routes.js';
-import { pref, REGIONS } from '../data/prefectures.js';
-import { UNESCO, TOKYO_WARDS, ONSEN_TYPES } from '../data/goals.js';
+import { stationKey as railKey } from './rail.js';
+import { ENTRY_TYPES } from './timeline.js';
+import { mergePlaces, moveStops } from './duplicates.js';
+import { pref } from '../data/prefectures.js';
 
 export const ME = 'Tôi';
 export const MAX_ACTIONS = 80;
@@ -44,10 +37,8 @@ const number = (min, max, int = false) => ({
 const yen = number(0, 1e8, true);
 const bool = { doc: 'true|false', empty: false, parse: (v) => (typeof v === 'boolean' ? v : v === 'true' ? true : v === 'false' ? false : fail('phải là true hoặc false')) };
 const oneOf = (list) => ({ doc: list.join('|'), empty: '', parse: (v) => (list.includes(v) ? v : fail(`chỉ nhận ${list.join(', ')}`)) });
-const manyOf = (list) => ({ doc: `list of ${list.join('|')}`, empty: [], parse: (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => list.includes(x)))] : fail('phải là danh sách')) });
 const ymd = { doc: 'YYYY-MM-DD', empty: '', parse: (v) => (isYmd(v) ? v : fail('phải là ngày dạng YYYY-MM-DD')) };
 const pastYmd = { doc: 'YYYY-MM-DD, not in the future', empty: '', parse: (v, ctx) => (!isYmd(v) ? fail('phải là ngày dạng YYYY-MM-DD') : v > ctx.today ? fail(`không thể ở tương lai (hôm nay là ${ctx.today})`) : v) };
-const dayMonth = { doc: 'D/M (day/month)', empty: '', parse: (v) => parseDayMonth(v) || fail('phải có dạng ngày/tháng, ví dụ 17/7') };
 const time = { doc: 'HH:MM', empty: '', parse: (v) => (typeof v === 'string' && HM.test(v.trim()) ? v.trim().padStart(5, '0') : fail('phải là giờ dạng HH:MM')) };
 const list = (max = 30, len = 80) => ({ doc: 'list of text', empty: [], parse: (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string').map((x) => x.trim().slice(0, len)).filter(Boolean))].slice(0, max) : fail('phải là danh sách chữ')) });
 const prefecture = { doc: 'JIS prefecture code 1-47', empty: null, parse: (v) => (Number.isInteger(Number(v)) && pref(Number(v)) ? Number(v) : fail('phải là mã tỉnh JIS từ 1 đến 47')) };
@@ -65,7 +56,7 @@ const TRIP = ref('trips', 'trip');
 const PLACE_FIELDS = {
   name: text(80), reading: text(80), alias: text(80), category: oneOf(ids(CATEGORIES)), pref: prefecture, city: text(80), wish: bool,
   rating: number(1, 5, true), tags: list(12, 30), notes: text(2000), url, stayMin: number(0, 1440, true), fee: yen, closedDays: text(80), openFrom: time, openTo: time,
-  seasons: manyOf(ids(THEMES)), bestFrom: dayMonth, bestTo: dayMonth, bestNote: text(200), sect: text(60), deity: text(120), benefits: text(160),
+  bestNote: text(200), sect: text(60), deity: text(120), benefits: text(160),
   goshuinAvail: oneOf(['yes', 'no']), goshuinDirect: oneOf(['yes', 'no', 'varies']), goshuinOpen: time, goshuinClose: time, goshuinFee: yen,
 };
 
@@ -74,43 +65,31 @@ export const TYPES = {
   visit: { vi: 'lượt ghé', store: 'visits', place: 'create', required: ['place', 'date'], defaults: { photoIds: [] }, fields: { place: PLACE, date: pastYmd, time, companions: text(120), cost: yen, trip: TRIP, notes: text(2000), photos }, title: (r, c) => `${c.placeName(r)}, ${fmtDate(r.date)}`, href: (r) => `#/places/${r.placeId}` },
   item: {
     vi: 'vật sưu tầm', store: 'items', place: 'create', required: ['place', 'date'], defaults: { kind: 'goshuin', photoIds: [], placeName: '' },
-    note: 'goshuin and other stamps/cards; also records a visit on that date',
-    fields: { kind: kindField, place: PLACE, date: pastYmd, title: text(120), fee: yen, written: oneOf(ids(WRITTEN)), limitedType: oneOf(ids(LIMITED_TYPES)), book: ref('books', 'book'), page: number(1, 400, true), spread: bool, notes: text(1000), photos },
-    title: (r, c) => `${c.kindName(r.kind)} ${c.placeName(r) || r.title || ''}, ${fmtDate(r.date)}`, href: (r) => (r.kind === 'goshuin' ? '#/temple/goshuin' : '#/collections'),
+    note: 'goshuin and other stamps; also records a visit on that date',
+    fields: { kind: kindField, place: PLACE, date: pastYmd, title: text(120), fee: yen, written: oneOf(ids(WRITTEN)), limitedType: oneOf(ids(LIMITED_TYPES)), notes: text(1000), photos },
+    title: (r, c) => `${c.kindName(r.kind)} ${c.placeName(r) || r.title || ''}, ${fmtDate(r.date)}`, href: () => '#/goshuin',
   },
-  book: { vi: 'sổ goshuincho', store: 'books', required: ['name', 'totalPages'], fields: { name: text(80), totalPages: number(1, 400, true), usedFor: oneOf(['temple', 'shrine', 'route']), startedDate: pastYmd, boughtAt: text(80), price: yen, finished: bool, notes: text(500) }, title: (r) => r.name, href: (r) => `#/temple/books/${r.id}` },
-  fortune: { vi: 'quẻ omikuji', store: 'fortunes', place: 'name', required: ['result', 'date'], defaults: { photoIds: [], placeName: '' }, fields: { result: oneOf(ids(FORTUNES)), place: PLACE, date: pastYmd, kept: oneOf(['tied', 'kept']), text: text(1500), notes: text(3000), photos }, title: (r, c) => `${FORTUNES.find((f) => f.id === r.result)?.ja || ''} ${c.placeName(r)}, ${fmtDate(r.date)}`, href: () => '#/temple/fortunes' },
-  charm: { vi: 'omamori', store: 'charms', place: 'name', required: ['name'], defaults: { type: 'other', photoIds: [], placeName: '' }, fields: { name: text(80), type: oneOf(ids(CHARM_TYPES)), forWhom: text(80), place: PLACE, date: pastYmd, price: yen, returnBy: ymd, returned: bool, notes: text(500), photos }, title: (r) => r.name, href: () => '#/temple/charms' },
-  reminder: { vi: 'lịch nhắc', store: 'reminders', place: 'none', required: ['title', 'startDate'], defaults: { kind: 'other', repeat: 'none', endDate: '', leadDays: 7, placeId: null, notes: '' }, fields: { title: text(120), kind: oneOf(ids(REMINDER_KINDS)), repeat: oneOf(['none', 'monthly', 'yearly']), startDate: ymd, endDate: ymd, leadDays: number(0, 60, true), place: PLACE, notes: text(500) }, title: (r) => `${r.title}, ${fmtDate(r.startDate)}`, href: () => '#/temple/reminders' },
-  trip: { vi: 'chuyến đi', store: 'trips', required: ['name', 'startDate'], defaults: { notes: '', diary: '', members: [] }, fields: { name: text(80), startDate: ymd, endDate: ymd, budget: yen, leaveDays: number(0, 60), members: list(20, 40), lastTrain: time, notes: text(2000), diary: text(8000) }, title: (r) => r.name, href: (r) => `#/trips/${r.id}` },
+  trip: { vi: 'chuyến đi', store: 'trips', required: ['name', 'startDate'], defaults: { notes: '', diary: '', members: [] }, fields: { name: text(80), startDate: ymd, endDate: ymd, budget: yen, members: list(20, 40), lastTrain: time, notes: text(2000), diary: text(8000) }, title: (r) => r.name, href: (r) => `#/trips/${r.id}` },
   schedule: { vi: 'mục lịch trình', store: 'trips', nested: 'timeline', place: 'none', required: ['trip'], defaults: { type: 'visit', status: 'plan', placeId: null, start: '', end: '', alt: '', note: '' }, note: 'one timed entry inside a trip; needs title or place; date must be inside the trip', fields: { trip: TRIP, type: oneOf(ids(ENTRY_TYPES)), date: ymd, title: text(120), place: PLACE, start: time, end: time, cost: yen, status: oneOf(['plan', 'done', 'skip']), alt: text(200), note: text(500) }, title: (r) => [r.start, r.title].filter(Boolean).join(' '), href: (r, t) => `#/trips/${t.id}` },
-  todo: { vi: 'việc chuẩn bị', store: 'trips', nested: 'checklist', required: ['trip', 'text'], defaults: { done: false }, fields: { trip: TRIP, text: text(120), done: bool }, title: (r) => r.text, href: (r, t) => `#/trips/${t.id}` },
-  booking: { vi: 'vé, đặt chỗ', store: 'trips', nested: 'bookings', required: ['trip', 'title'], defaults: { type: 'other', booked: true, date: '', time: '', endDate: '', code: '', bookBy: '', note: '' }, fields: { trip: TRIP, type: oneOf(ids(BOOKING_TYPES)), title: text(120), date: ymd, time, endDate: ymd, price: yen, code: text(120), booked: bool, bookBy: ymd, note: text(500) }, title: (r) => r.title, href: (r, t) => `#/trips/${t.id}` },
   expense: { vi: 'khoản chi', store: 'expenses', required: ['trip', 'amount'], defaults: { type: 'other', note: '', paidBy: ME, split: [] }, fields: { trip: TRIP, amount: number(1, 1e8, true), type: oneOf(ids(EXPENSE_TYPES)), date: ymd, note: text(200), paidBy: text(40), split: list(20, 40) }, title: (r) => `${r.note || EXPENSE_TYPES.find((t) => t.id === r.type)?.vi || ''} ${fmtYen(r.amount)}`.trim(), href: (r) => `#/trips/${r.tripId}` },
-  food: { vi: 'món ăn', store: 'foods', place: 'name', placeText: 'shop', required: ['name'], defaults: { kind: 'other', wish: false, specialty: false, best: false, photoIds: [], shop: '' }, fields: { name: text(80), kind: oneOf(ids(FOOD_KINDS)), pref: prefecture, wish: bool, place: PLACE, date: pastYmd, price: yen, taste: number(1, 5, true), value: number(1, 5, true), service: number(1, 5, true), specialty: bool, best: bool, notes: text(1000), photos }, title: (r) => r.name, href: (r) => (r.wish ? '#/food?t=wish' : '#/food') },
-  event: { vi: 'lễ hội', store: 'events', required: ['name'], defaults: { type: 'matsuri', from: '', to: '', date: '', endDate: '', url: '', note: '' }, note: 'yearly: from/to as D/M; one-off: date/endDate', fields: { name: text(100), type: oneOf(ids(EVENT_TYPES)), pref: prefecture, from: dayMonth, to: dayMonth, date: ymd, endDate: ymd, url, note: text(500) }, title: (r) => r.name, href: () => '#/seasons' },
-  ride: { vi: 'chuyến tàu', store: 'rides', required: ['from', 'to', 'date'], defaults: { pass: 'ic', line: '' }, fields: { from: text(60), to: text(60), line: text(80), date: pastYmd, pass: oneOf(ids(PASS_TYPES)), fare: yen, km: number(0, 5000), notes: text(300) }, title: (r) => `${r.from} → ${r.to}, ${fmtDate(r.date)}`, href: () => '#/rail' },
-  station: { vi: 'ga', store: 'stations', required: ['name'], defaults: { lat: null, lng: null }, fields: { name: text(60), lines: text(200), home: bool, lastTrain: time, teiki: bool, locker: bool, lockerNote: text(200), notes: text(300) }, title: (r) => r.name, href: () => '#/rail?t=stations' },
-  goal: { vi: 'mục tiêu', store: 'goals', required: ['title'], defaults: { kind: 'count', source: 'manual', period: 'all', target: 10, count: 0, param: '' }, note: 'kind count uses source+target (param = category id, tag or item kind for source cat/tag/kind; count only for manual); kind list uses items/doneItems; kind once uses done', fields: { title: text(120), kind: oneOf(['count', 'list', 'once']), source: oneOf(ids(GOAL_SOURCES)), param: text(40), target: number(1, 100000, true), period: oneOf(['all', 'year', 'month']), count: number(0, 100000, true), deadline: ymd, note: text(500) }, extra: { items: list(100, 120), doneItems: list(100, 120), done: bool }, title: (r) => r.title, href: () => '#/goals' },
-  route: { vi: 'tuyến tự tạo', store: 'routes', required: ['name'], defaults: { ja: '', kind: 'mixed', desc: '', stations: [] }, extra: { stops: list(200, 80) }, note: 'a custom pilgrimage route; stops = stop names in order', fields: { name: text(80), desc: text(300) }, title: (r) => r.name, href: (r) => `#/temple/routes/${r.id}` },
-  kind: { vi: 'loại sưu tầm', store: 'kinds', required: ['name'], defaults: { glyph: '集' }, fields: { name: text(60), glyph: text(2) }, title: (r) => r.name, href: () => '#/collections' },
-  pilgrimage: { vi: 'điểm hành hương đã đi', store: 'progress', custom: true, required: ['route', 'no', 'date'], note: 'marks a stop of a route as done, creating the place, visit and (goshuin: true) a goshuin. Use find to get route and no. The id is "route:no"', fields: { route: { doc: 'route id' }, no: { doc: 'stop number' }, date: pastYmd, goshuin: bool, fee: yen, photos }, title: (r) => r.id, href: (r) => `#/temple/routes/${r.routeId}` },
-  check: { vi: 'mục tiêu dựng sẵn', custom: true, required: ['group', 'item', 'done'], note: 'ticks one item of a built-in goal. Use find to get item', fields: { group: oneOf(['unesco', 'wards', 'onsen']), item: { doc: 'item id' }, done: bool, date: pastYmd }, title: (r) => r.item, href: () => '#/goals' },
-  setting: { vi: 'cài đặt', custom: true, required: [], note: 'only op "update", no id', fields: { theme: oneOf(['auto', 'light', 'dark']), monthBudget: yen, yearBudget: yen, leaveDaysThisYear: number(0, 60), seasonRegion: oneOf(ids(REGIONS)) }, title: () => 'Cài đặt', href: () => '#/settings' },
-  dayplan: { vi: 'lộ trình trong ngày', custom: true, required: ['stops'], note: 'only op "update", no id: replaces the walking-order plan on the Lộ trình screen. stops = existing place ids in visiting order', fields: { name: text(80), date: ymd, startTime: time, mode: oneOf(['walk', 'bike', 'transit', 'car']), stops: { doc: 'list of place ids' } }, title: () => 'Lộ trình', href: () => '#/planner' },
+  food: { vi: 'món ăn', store: 'foods', place: 'name', placeText: 'shop', required: ['name'], defaults: { kind: 'other', wish: false, specialty: false, best: false, photoIds: [], shop: '' }, fields: { name: text(80), kind: oneOf(ids(FOOD_KINDS)), pref: prefecture, wish: bool, place: PLACE, date: pastYmd, price: yen, taste: number(1, 5, true), value: number(1, 5, true), service: number(1, 5, true), specialty: bool, best: bool, notes: text(1000), photos }, title: (r) => r.name, href: (r) => (r.wish ? '#/diary?t=wish' : '#/diary?t=food') },
+  station: { vi: 'ga', store: 'stations', required: ['name'], defaults: { lat: null, lng: null }, fields: { name: text(60), lines: text(200), home: bool, lastTrain: time, teiki: bool, notes: text(300) }, title: (r) => r.name, href: () => '#/rail' },
+  setting: { vi: 'cài đặt', custom: true, required: [], note: 'only op "update", no id', fields: { theme: oneOf(['auto', 'light', 'dark']), monthBudget: yen, yearBudget: yen }, title: () => 'Cài đặt', href: () => '#/settings' },
+  dayplan: { vi: 'lộ trình trong ngày', custom: true, required: ['stops'], note: 'only op "update", no id: replaces the plan on the Thứ tự đi screen, which draws it on the map. stops = existing place ids; goal money = cheapest order, time = fastest; optimize true lets the app reorder them', fields: { name: text(80), date: ymd, startTime: time, mode: oneOf(['walk', 'bike', 'transit', 'car']), goal: oneOf(['time', 'money']), optimize: bool, stops: { doc: 'list of place ids' } }, title: () => 'Thứ tự đi', href: () => '#/planner' },
+  diary: { vi: 'nhật ký', store: 'diaries', required: ['date', 'text'], defaults: { title: '', photoIds: [], tripId: null }, note: 'one diary entry for a day, in the first person', fields: { date: pastYmd, title: text(120), text: text(8000), trip: TRIP, photos }, title: (r) => `${r.title || 'ngày'} ${fmtDate(r.date)}`, href: () => '#/diary' },
+  pass: { vi: 'vé tháng', custom: true, required: ['from', 'to'], note: 'only op "update", no id: the commuter pass (定期券). stations = every station on the pass section, in order', fields: { from: text(60), to: text(60), via: text(120), expires: ymd, stations: list(80, 40) }, title: () => 'Vé tháng', href: () => '#/rail' },
+  merge: { vi: 'gộp địa điểm trùng', custom: true, required: ['keep', 'drop'], note: 'only op "update", no id: two place ids that are the same real place; visits, goshuin and food of drop move to keep, then drop is deleted (the user is asked first)', fields: { keep: { doc: 'place id to keep' }, drop: { doc: 'place id to delete' } }, title: () => 'Gộp', href: () => '#/places' },
 };
 
 /** Màn hình AI được phép mở theo lệnh. */
 export const SCREENS = {
-  home: 'Trang chủ', places: 'Địa điểm', trips: 'Chuyến đi', temple: 'Chùa đền', 'temple/goshuin': 'Goshuin', 'temple/books': 'Sổ goshuincho', 'temple/routes': 'Hành hương',
-  'temple/fortunes': 'Omikuji', 'temple/charms': 'Omamori', 'temple/reminders': 'Lịch nhắc', collections: 'Sưu tập khác', planner: 'Xếp lộ trình', nearby: 'Gợi ý gần đây', stats: 'Thống kê', prefectures: '47 tỉnh',
-  badges: 'Huy hiệu', review: 'Tổng kết năm', settings: 'Cài đặt', data: 'Sao lưu, xuất dữ liệu', calendar: 'Lịch', goals: 'Mục tiêu', seasons: 'Mùa và lễ hội', food: 'Nhật ký ẩm thực',
-  journey: 'Hành trình khám phá', today: 'Hôm nay đi đâu?', 'ai-tools': 'Công cụ AI', tools: 'Tiện ích', explore: 'Bản đồ khám phá', rail: 'Tàu và ga',
+  home: 'Đã đến', places: 'Tất cả địa điểm', goshuin: 'Goshuin', nearby: 'Đi tiếp gần đó', trips: 'Kế hoạch', tour: 'Gợi ý tour', planner: 'Thứ tự đi', rail: 'Tàu và vé tháng',
+  weather: 'Thời tiết', map: 'Bản đồ', diary: 'Nhật ký và món ăn', summary: 'Tổng kết', settings: 'Cài đặt', data: 'Sao lưu, xuất dữ liệu', guide: 'Hướng dẫn',
 };
 
 // ---------- Mã ngắn cho bản ghi ----------
 
-const PREFIX = { places: 'p', visits: 'v', items: 'g', books: 'b', fortunes: 'q', charms: 'c', reminders: 'r', trips: 't', expenses: 'x', foods: 'f', events: 'e', rides: 'd', stations: 's', goals: 'm', routes: 'h', kinds: 'k', timeline: 'l', checklist: 'i', bookings: 'o' };
+const PREFIX = { places: 'p', visits: 'v', items: 'g', trips: 't', expenses: 'x', foods: 'f', stations: 's', kinds: 'k', timeline: 'l', diaries: 'n' };
 
 /** Đổi UUID dài thành mã ngắn (p1, t3…) để tốn ít token; mã giữ nguyên suốt cuộc trò chuyện. */
 export function createRefs() {
@@ -141,7 +120,7 @@ const isEmpty = (v) => v == null || v === '' || v === false || (Array.isArray(v)
 /** Một bản ghi theo đúng tên trường mà AI dùng khi sửa, kèm mã ngắn. */
 export function recordView(type, rec, db, refs, trip = null) {
   const T = TYPES[type];
-  const out = { type, id: type === 'pilgrimage' ? rec.id : refs.of(T.nested || T.store, rec.id) };
+  const out = { type, id: refs.of(T.nested || T.store, rec.id) };
   if (trip) out.trip = refs.of('trips', trip.id);
   for (const key of Object.keys(T.fields)) {
     let v = rec[key];
@@ -149,16 +128,11 @@ export function recordView(type, rec, db, refs, trip = null) {
       const p = db.places.find((x) => x.id === rec.placeId);
       v = p ? { id: refs.of('places', p.id), name: p.name } : rec[T.placeText || 'placeName'];
     } else if (key === 'trip') v = trip ? null : refs.of('trips', rec.tripId);
-    else if (key === 'book') v = refs.of('books', rec.bookId);
     else if (key === 'photos') v = rec.photoIds?.length ? `${rec.photoIds.length} ảnh` : null;
-    else if (key === 'route') v = rec.routeId;
     else if (G_KEYS[key]) v = rec.goshuin?.[G_KEYS[key]];
-    else if (T.fields[key] === dayMonth) v = showDayMonth(v);
     if (typeof v === 'string' && v.length > 160) v = `${v.slice(0, 160)}…`;
     if (!isEmpty(v)) out[key] = v;
   }
-  if (type === 'goal' && rec.items) out.items = rec.items.map((i) => (i.done ? `[x] ${i.text}` : i.text));
-  if (type === 'route') out.stops = (rec.stations || []).map((s) => s.name).slice(0, 40);
   return out;
 }
 
@@ -181,22 +155,14 @@ export function runFind(query, db, refs, limit = 40) {
   };
   let rows = [];
   if (!TYPES[type]) return { type, error: `không có loại “${type}”` };
-  if (type === 'check') {
-    rows = [...UNESCO.map((x) => ['unesco', x]), ...TOKYO_WARDS.map((x) => ['wards', x]), ...ONSEN_TYPES.map((x) => ['onsen', x])]
-      .filter(([g, x]) => hit([g, x.id, x.name, x.ja].join(' '))).map(([g, x]) => ({ group: g, item: x.id, name: `${x.name} (${x.ja})`, date: db.meta?.checks?.[g]?.[x.id] }));
-  } else if (type === 'pilgrimage') {
-    const done = new Map((db.progress || []).map((p) => [p.id, p.date]));
-    rows = allRoutes(db.routes || []).flatMap((r) => r.stations.filter((s) => hit([r.id, r.name, r.ja, s.no, s.name, s.reading, s.city].join(' '))).map((s) => ({ route: r.id, no: s.no, name: s.name, reading: s.reading, pref: s.pref, done: done.get(stationKey(r.id, s.no)) || false })));
-  } else {
-    for (const [rec, trip] of recordsOf(type, db)) {
-      const view = recordView(type, rec, db, refs, trip);
-      const d = dateOf(view);
-      if (query.from && (!d || d < query.from)) continue;
-      if (query.to && (!d || d > query.to)) continue;
-      if (hit([JSON.stringify(Object.values(view)), trip?.name, type === 'place' ? category(rec.category).vi : '', pref(rec.pref)?.romaji, pref(rec.pref)?.ja].join(' '))) rows.push(view);
-    }
-    rows.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+  for (const [rec, trip] of recordsOf(type, db)) {
+    const view = recordView(type, rec, db, refs, trip);
+    const d = dateOf(view);
+    if (query.from && (!d || d < query.from)) continue;
+    if (query.to && (!d || d > query.to)) continue;
+    if (hit([JSON.stringify(Object.values(view)), trip?.name, type === 'place' ? category(rec.category).vi : '', pref(rec.pref)?.romaji, pref(rec.pref)?.ja].join(' '))) rows.push(view);
   }
+  rows.sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
   return { type, q: query.q || '', total: rows.length, results: rows.slice(0, limit) };
 }
 
@@ -322,47 +288,6 @@ export function planActions(actions, env) {
   // ----- Loại đặc biệt -----
 
   const custom = {
-    pilgrimage(op, a, data) {
-      if (op === 'delete') {
-        const rec = get('progress', String(a.id));
-        if (!rec) fail(`không có điểm hành hương “${a.id}”`);
-        const st = findRoute(rec.routeId, all('routes'))?.stations.find((s) => s.no === Number(rec.no));
-        gone.add(`progress:${rec.id}`);
-        plan.dels.push({ store: 'progress', id: rec.id, label: `dấu đã đi: ${st?.name || rec.id}` });
-        return null;
-      }
-      const routeId = refs.get(data.route)?.id || alias.get(data.route)?.id || data.route;
-      const route = findRoute(routeId, all('routes')) || fail(`không có tuyến “${data.route}”`);
-      const st = route.stations.find((s) => s.no === Number(data.no)) || fail(`tuyến ${route.name} không có điểm số ${data.no}`);
-      const f = readFields('pilgrimage', { date: data.date, goshuin: data.goshuin, fee: data.fee, photos: data.photos }, TYPES.pilgrimage.fields);
-      if (!f.date) fail('thiếu date');
-      const id = stationKey(route.id, st.no);
-      if (get('progress', id)) {
-        plan.warnings.push(`${st.name} (${route.name}) đã được đánh dấu từ trước nên bỏ qua.`);
-        return null;
-      }
-      const cat = route.kind === 'temple' || route.kind === 'shrine' ? route.kind : FAITH_SHRINE.test(st.name) ? 'shrine' : 'temple';
-      const place = findPlace({ name: st.name, pref: st.pref }) || newPlace({ name: st.name, reading: st.reading, category: cat, pref: st.pref, city: st.city, lat: st.lat, lng: st.lng, tags: [route.name] });
-      ensureVisit(place.id, f.date);
-      let itemId = null;
-      if (f.goshuin || f.photos?.length) {
-        const same = all('items').find((it) => it.kind === 'goshuin' && it.placeId === place.id && it.date === f.date);
-        itemId = same?.id || put('items', { id: uid(), kind: 'goshuin', placeId: place.id, placeName: '', date: f.date, fee: f.fee ?? null, title: `${route.ja || route.name}${route.numbered ? ` 第${st.no}番` : ''}`, bookId: null, page: null, photoIds: photoMarks(f.photos || []) }).id;
-      }
-      put('progress', { id, routeId: route.id, no: st.no, date: f.date, placeId: place.id, itemId });
-      return { verb: 'Ghi', label: `${route.name}: ${st.name}, ${fmtDate(f.date)}`, href: `#/temple/routes/${route.id}` };
-    },
-    check(op, a, data) {
-      const f = readFields('check', { group: data.group, done: op === 'delete' ? false : data.done ?? true, date: data.date }, TYPES.check.fields);
-      const pool = { unesco: UNESCO, wards: TOKYO_WARDS, onsen: ONSEN_TYPES }[f.group] || fail('thiếu group');
-      const it = pool.find((x) => x.id === data.item) || fail(`không có mục “${data.item}” trong ${f.group}`);
-      const checks = plan.meta.checks || db.meta?.checks || {};
-      const group = { ...(checks[f.group] || {}) };
-      if (f.done) group[it.id] = f.date || today;
-      else delete group[it.id];
-      plan.meta.checks = { ...checks, [f.group]: group };
-      return { verb: f.done ? 'Đánh dấu' : 'Bỏ dấu', label: `${it.name} (${it.ja})`, href: '#/goals' };
-    },
     setting(op, a, data) {
       if (op !== 'update') fail('cài đặt chỉ sửa được, không thêm hay xoá');
       const f = readFields('setting', data, TYPES.setting.fields);
@@ -373,18 +298,46 @@ export function planActions(actions, env) {
         plan.meta.budget = { month: ('monthBudget' in f ? f.monthBudget : cur.month) || 0, year: ('yearBudget' in f ? f.yearBudget : cur.year) || 0 };
         done.push('ngân sách');
       }
-      if ('leaveDaysThisYear' in f) { plan.meta.leave = { ...(db.meta?.leave || {}), [today.slice(0, 4)]: f.leaveDaysThisYear || 0 }; done.push('số ngày phép'); }
-      if (f.seasonRegion) { plan.meta.seasonRegion = f.seasonRegion; done.push('vùng theo dõi mùa'); }
       if (!done.length) fail('không có gì để đổi');
-      return { verb: 'Đổi', label: `cài đặt: ${done.join(', ')}`, href: f.seasonRegion ? '#/seasons' : 'budget' in plan.meta ? '#/stats' : 'leave' in plan.meta ? '#/calendar' : '#/settings' };
+      return { verb: 'Đổi', label: `cài đặt: ${done.join(', ')}`, href: 'budget' in plan.meta ? '#/summary' : '#/settings' };
     },
     dayplan(op, a, data) {
-      const f = readFields('dayplan', { ...data, stops: undefined }, TYPES.dayplan.fields);
+      const { optimize, ...f } = readFields('dayplan', { ...data, stops: undefined }, TYPES.dayplan.fields);
       if (!Array.isArray(data.stops) || !data.stops.length) fail('thiếu stops');
       const stops = [...new Set(data.stops.slice(0, 30).map((s) => linkPlace(s, 'name').placeId || fail(`chưa có địa điểm “${s?.name || s}” trong sổ, hãy thêm trước`)))];
       const old = plan.meta.planner || db.meta?.planner || {};
       plan.meta.planner = { ...old, ...f, stops: stops.map((id) => ({ key: `p:${id}` })) };
-      return { verb: 'Xếp', label: `lộ trình ${stops.length} điểm`, href: '#/planner' };
+      // Tính đường đi cần toạ độ, nên giao diện sắp lại sau khi các nơi đã có vị trí.
+      if (optimize) plan.optimize = true;
+      return { verb: 'Xếp', label: `thứ tự đi ${stops.length} điểm`, href: '#/planner' };
+    },
+    pass(op, a, data) {
+      if (op !== 'update') fail('vé tháng chỉ sửa được bằng update');
+      const f = readFields('pass', data, TYPES.pass.fields);
+      const old = plan.meta.teiki || db.meta?.teiki || {};
+      const next = { ...old, ...f };
+      if (!next.from || !next.to) fail('cần from và to');
+      // Đổi hai đầu hoặc đường đi mà không gửi kèm danh sách ga thì danh sách cũ không còn đúng.
+      if (!f.stations && ['from', 'to', 'via'].some((k) => k in f && f[k] !== old[k])) next.stations = [next.from, next.to];
+      plan.meta.teiki = next;
+      return { verb: 'Đặt', label: `vé tháng ${next.from} đến ${next.to}`, href: '#/rail' };
+    },
+    merge(op, a, data) {
+      const id = (v) => (typeof v === 'string' ? ctx.resolve(v, 'places')?.id : null) || fail(`không tìm thấy địa điểm “${v ?? ''}”`);
+      const keep = id(data.keep);
+      const drop = id(data.drop);
+      if (keep === drop) fail('keep và drop là cùng một nơi');
+      if (![keep, drop].every((x) => db.places.some((p) => p.id === x))) fail('chỉ gộp được các nơi đã lưu từ trước');
+      const name = get('places', drop).name;
+      const into = get('places', keep).name;
+      const now = Object.fromEntries(['places', 'visits', 'items', 'foods', 'fortunes', 'charms', 'reminders', 'events', 'progress', 'trips', 'plans'].map((k) => [k, all(k)]));
+      const res = mergePlaces(now, keep, drop);
+      for (const [store, rec] of res.puts) put(store, rec);
+      const planner = plan.meta.planner || db.meta?.planner;
+      if (planner?.stops?.some((x) => x.key === `p:${drop}`)) plan.meta.planner = { ...planner, stops: moveStops(planner.stops, keep, drop) };
+      for (const [store, rid] of res.dels) plan.dels.push({ store, id: rid, label: `${name} (đã gộp vào ${into})`, silent: store !== 'places' });
+      for (const [store, rid] of res.dels) gone.add(`${store}:${rid}`);
+      return { verb: 'Gộp', label: `${name} vào ${into}`, href: `#/places/${keep}` };
     },
   };
 
@@ -395,25 +348,11 @@ export function planActions(actions, env) {
       const g = { ...(rec.goshuin || {}) };
       for (const [k, gk] of Object.entries(G_KEYS)) if (k in f) { g[gk] = f[k]; delete rec[k]; }
       rec.goshuin = g;
-      if (f.bestFrom && !rec.bestTo) rec.bestTo = f.bestFrom;
       if (isNew && !rec.wish && !extra.visitDate) fail('thiếu visitDate: nơi đã đến cần có ngày đến (hỏi người dùng), nơi chưa đi thì đặt wish: true');
     },
     item(rec, f) {
       if (rec.kind !== 'goshuin') Object.assign(rec, { written: '', limitedType: '', bookId: null, page: null, spread: false });
       rec.limited = !!rec.limitedType;
-      if (!rec.bookId) rec.page = null;
-      const book = get('books', rec.bookId);
-      if (book && rec.page) {
-        if (book.totalPages && rec.page + (rec.spread ? 1 : 0) > book.totalPages) fail(`sổ “${book.name}” chỉ có ${book.totalPages} trang`);
-        const clash = ('page' in f || 'book' in f || 'spread' in f) && pageConflict(book, all('items'), rec.page, !!rec.spread, rec.id);
-        if (clash) fail(`trang ${rec.page} của sổ “${book.name}” đã có goshuin của ${ctx.placeName(clash) || 'nơi khác'}`);
-      }
-    },
-    charm(rec) {
-      rec.returnedDate = rec.returned ? rec.returnedDate || today : '';
-    },
-    reminder(rec) {
-      if (rec.endDate && rec.endDate < rec.startDate) fail('endDate phải sau startDate');
     },
     trip(rec) {
       if (!rec.endDate) rec.endDate = rec.startDate;
@@ -434,43 +373,10 @@ export function planActions(actions, env) {
       else if (!rec.date) rec.date = today;
       if (!rec.pref) rec.pref = get('places', rec.placeId)?.pref || null;
     },
-    event(rec, f) {
-      if (f.date) Object.assign(rec, { from: '', to: '' });
-      else if (f.from) Object.assign(rec, { date: '', endDate: '' });
-      if (rec.date) rec.endDate = rec.endDate && rec.endDate >= rec.date ? rec.endDate : rec.date;
-      else if (rec.from) rec.to = rec.to || rec.from;
-      else fail('cần from (D/M, hằng năm) hoặc date (một lần)');
-    },
     station(rec) {
       const dup = all('stations').find((x) => x.id !== rec.id && railKey(x.name) === railKey(rec.name));
       if (dup) fail(`ga ${dup.name} đã có trong danh sách`);
       if (rec.home) for (const x of all('stations')) if (x.home && x.id !== rec.id) put('stations', { ...x, home: false });
-    },
-    goal(rec, f, { extra }) {
-      if (rec.kind === 'list') {
-        const old = new Map((rec.items || []).map((i) => [i.text, i]));
-        if (extra.items) rec.items = extra.items.map((t) => old.get(t) || { id: uid(), text: t, done: false });
-        if (extra.doneItems) rec.items = (rec.items || []).map((i) => (extra.doneItems.includes(i.text) ? { ...i, done: true, date: i.date || today } : { ...i, done: false, date: '' }));
-        if (!rec.items?.length) fail('danh sách cần ít nhất một việc (items)');
-      } else if (rec.kind === 'once') {
-        if ('done' in extra) rec.doneDate = extra.done ? rec.doneDate || today : '';
-      } else {
-        const okParam = { cat: ids(CATEGORIES), kind: [...ids(KINDS), ...ids(all('kinds'))] }[rec.source];
-        if (okParam && !okParam.includes(rec.param)) fail(`param: chỉ nhận ${okParam.join(', ')}`);
-        if (rec.source === 'tag' && !rec.param) fail('param: cần tên thẻ');
-      }
-    },
-    route(rec, f, { extra }) {
-      // Giữ số thứ tự của điểm cũ để không lệch tiến độ đã ghi.
-      if (extra.stops) {
-        const old = new Map((rec.stations || []).map((s) => [s.name, s]));
-        let next = Math.max(0, ...(rec.stations || []).map((s) => Number(s.no) || 0));
-        rec.stations = extra.stops.map((name) => old.get(name) || { no: ++next, name, reading: '', note: '', pref: null, city: '', lat: null, lng: null });
-      }
-      if (!rec.stations?.length) fail('tuyến cần ít nhất một điểm (stops)');
-    },
-    kind(rec) {
-      rec.glyph = [...(rec.glyph || '集')][0];
     },
     schedule(rec, f, { trip }) {
       if (!rec.title) rec.title = get('places', rec.placeId)?.name || fail('cần title hoặc place');
@@ -478,22 +384,6 @@ export function planActions(actions, env) {
       if (rec.date < trip.startDate || rec.date > (trip.endDate || trip.startDate)) fail(`date phải nằm trong chuyến (${trip.startDate} đến ${trip.endDate || trip.startDate})`);
       if (rec.start && rec.end && rec.end < rec.start) fail('end phải sau start');
     },
-    booking(rec, f, { trip }) {
-      // Vé chưa đặt có hạn thì kèm một lịch nhắc, giống như khi nhập bằng tay.
-      const old = get('reminders', rec.reminderId);
-      if (!rec.booked && rec.bookBy) {
-        rec.reminderId = put('reminders', { ...(old || {}), id: old?.id || uid(), title: `Đặt: ${rec.title}`, kind: 'booking', repeat: 'none', startDate: rec.bookBy, endDate: rec.bookBy, leadDays: 7, notes: `Cho chuyến ${trip.name}` }).id;
-      } else {
-        if (old) dropReminder(old.id);
-        rec.reminderId = null;
-      }
-    },
-  };
-
-  const dropReminder = (id) => {
-    draft.delete(`reminders:${id}`);
-    gone.add(`reminders:${id}`);
-    if ((db.reminders || []).some((r) => r.id === id)) plan.dels.push({ store: 'reminders', id, label: '', silent: true });
   };
 
   // ----- Thêm, sửa, xoá chung -----
@@ -517,7 +407,6 @@ export function planActions(actions, env) {
     const [rec, trip] = locate(T, type, id);
     const label = `${T.vi}: ${T.title(rec, ctx)}`;
     if (T.nested) {
-      if (type === 'booking' && rec.reminderId) dropReminder(rec.reminderId);
       put('trips', { ...trip, [T.nested]: trip[T.nested].filter((r) => r.id !== rec.id) });
       plan.dels.push({ store: null, id: rec.id, label });
       return;
@@ -575,13 +464,12 @@ export function planActions(actions, env) {
 
     const id = old?.id || uid();
     const rec = { ...(isNew ? T.defaults : old), id };
-    const { trip: tripId, book, ...plain } = f;
+    const { trip: tripId, ...plain } = f;
     Object.assign(rec, plain);
     if (T.nested) {
       if (isNew) trip = get('trips', tripId);
       else if (tripId && tripId !== trip.id) fail('không chuyển mục này sang chuyến khác được, hãy xoá rồi thêm lại');
     } else if ('trip' in f) rec.tripId = tripId;
-    if ('book' in f) rec.bookId = book;
 
     if (T.place && 'place' in data) {
       const link = linkPlace(data.place, T.place);
@@ -684,7 +572,7 @@ export function describeTypes() {
 /** Danh sách ngắn các bản ghi gần đây của những loại không có sẵn trong bản tóm tắt chung. */
 export function recentRecords(db, refs, { perType = 12, now = '' } = {}) {
   const out = {};
-  for (const type of ['item', 'book', 'fortune', 'charm', 'reminder', 'schedule', 'todo', 'booking', 'expense', 'food', 'event', 'ride', 'station', 'goal', 'route', 'kind']) {
+  for (const type of ['item', 'schedule', 'expense', 'food', 'diary']) {
     const rows = [...recordsOf(type, db)].filter(([, t]) => !t || !now || (t.endDate || t.startDate) >= addDays(now, -7));
     if (!rows.length) continue;
     const T = TYPES[type];

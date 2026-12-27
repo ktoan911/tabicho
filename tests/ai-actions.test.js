@@ -4,7 +4,7 @@ import { createRefs, planActions, runFind, recentRecords, describeTypes, TYPES, 
 import { assistantResult, assistantSystem, compactSnapshot, photoResult, photosNote } from '../src/lib/ai-prompts.js';
 
 const T = '2026-12-27';
-const emptyDb = () => ({ places: [], visits: [], items: [], books: [], fortunes: [], charms: [], reminders: [], trips: [], expenses: [], plans: [], routes: [], progress: [], kinds: [], foods: [], events: [], rides: [], stations: [], goals: [], meta: {} });
+const emptyDb = () => ({ places: [], visits: [], items: [], books: [], fortunes: [], charms: [], reminders: [], trips: [], expenses: [], plans: [], routes: [], progress: [], kinds: [], foods: [], events: [], rides: [], stations: [], goals: [], diaries: [], meta: {} });
 function run(actions, db = emptyDb(), more = {}) {
   let n = 0;
   const refs = more.refs || createRefs();
@@ -48,7 +48,7 @@ test('hành động hỏng bị bỏ trọn vẹn, không để lại địa đi
   const plan = run([
     { op: 'add', type: 'item', data: { place: { name: '東寺' }, date: '2027-01-01' } },
     { op: 'add', type: 'visit', data: { place: { name: '東寺' }, date: 'hôm qua' } },
-    { op: 'add', type: 'item', data: { place: { name: '東寺' }, date: '2026-01-01', book: 'không có' } },
+    { op: 'add', type: 'item', data: { place: { name: '東寺' }, date: '2026-01-01' , photos: 'x', la: 1 } },
     { op: 'add', type: 'expense', data: { trip: 'x', amount: 5 } },
     { op: 'nổ', type: 'place' }, { op: 'add', type: 'constructor' }, null,
     { op: 'add', type: 'place', data: { name: 'X', la: 1, wish: true } },
@@ -58,75 +58,6 @@ test('hành động hỏng bị bỏ trọn vẹn, không để lại địa đi
   assert.deepEqual([plan.puts.length, plan.lines.length, plan.newPlaces.length], [0, 0, 0]);
   assert.match(plan.errors[0], /ở tương lai/);
   assert.match(plan.errors[8], /visitDate/);
-});
-
-test('chuyến đi kèm lịch trình, checklist, vé chưa đặt, khoản chi trong một lượt', () => {
-  const db = emptyDb();
-  db.places.push({ id: 'k', name: '清水寺', pref: 26 });
-  const plan = run([
-    { op: 'add', type: 'trip', as: 'n1', data: { name: 'Kyoto', startDate: '2027-01-02', endDate: '2027-01-03', members: ['Lan', 'Tôi'], budget: '50,000' } },
-    { op: 'add', type: 'schedule', data: { trip: 'n1', date: '2027-01-02', start: '9:00', place: '清水寺' } },
-    { op: 'add', type: 'schedule', data: { trip: 'n1', date: '2027-01-09', title: 'lạc ngày' } },
-    { op: 'add', type: 'todo', data: { trip: 'n1', text: 'Mang sổ' } },
-    { op: 'add', type: 'booking', data: { trip: 'n1', title: 'Nozomi', type: 'train', booked: false, bookBy: '2026-12-30' } },
-    { op: 'add', type: 'expense', data: { trip: 'n1', amount: 3000, paidBy: 'Lan', split: ['Tôi', 'Lan'] } },
-    { op: 'add', type: 'expense', data: { trip: 'n1', amount: 3000, paidBy: 'Hoa' } },
-  ], db);
-  const [trip] = of(plan, 'trips');
-  assert.deepEqual([trip.members, trip.budget], [['Lan'], 50000]);
-  assert.deepEqual(trip.timeline.map((e) => [e.start, e.title, e.placeId]), [['09:00', '清水寺', 'k']]);
-  assert.equal(trip.checklist[0].text, 'Mang sổ');
-  assert.equal(trip.bookings[0].reminderId, of(plan, 'reminders')[0].id);
-  assert.deepEqual(of(plan, 'expenses').map((e) => [e.tripId, e.date, e.split.length]), [[trip.id, '2027-01-02', 0]]);
-  assert.equal(plan.errors.length, 2);
-});
-
-test('sửa và xoá theo mã ngắn, kể cả mục nằm trong chuyến đi', () => {
-  const db = emptyDb();
-  db.places.push({ id: 'k', name: '清水寺', pref: 26, rating: 3, tags: ['a'], goshuin: { fee: 300, open: '08:00' } });
-  db.visits.push({ id: 'v', placeId: 'k', date: '2026-01-01' });
-  db.trips.push({ id: 't', name: 'Kyoto', startDate: '2027-01-02', endDate: '2027-01-02', checklist: [{ id: 'i1', text: 'Ô', done: false }], bookings: [{ id: 'o1', title: 'Vé', booked: false, bookBy: '2026-12-30', reminderId: 'r' }] });
-  db.reminders.push({ id: 'r', title: 'Đặt: Vé', startDate: '2026-12-30' });
-  const refs = createRefs();
-  const [p, i, o] = [refs.of('places', 'k'), refs.of('checklist', 'i1'), refs.of('bookings', 'o1')];
-  const plan = run([
-    { op: 'update', type: 'place', id: p, data: { rating: 5, goshuinFee: 500 } },
-    { op: 'update', type: 'todo', id: i, data: { done: true } },
-    { op: 'update', type: 'booking', id: o, data: { booked: true } },
-  ], db, { refs });
-  assert.deepEqual(plan.errors, []);
-  assert.deepEqual([of(plan, 'places')[0].rating, of(plan, 'places')[0].goshuin, 'goshuinFee' in of(plan, 'places')[0]], [5, { fee: 500, open: '08:00' }, false]);
-  assert.deepEqual([of(plan, 'trips')[0].checklist[0].done, of(plan, 'trips')[0].bookings[0].reminderId], [true, null]);
-  assert.deepEqual(plan.dels.map((d) => [d.store, d.id, d.silent]), [['reminders', 'r', true]]);
-
-  const del = run([{ op: 'delete', type: 'place', id: p }, { op: 'delete', type: 'todo', id: i }, { op: 'delete', type: 'visit', id: 'v9' }], db, { refs });
-  assert.equal(del.dels.length, 2);
-  assert.match(del.dels[0].label, /cùng 1 lượt ghé/);
-  assert.deepEqual(of(del, 'trips')[0].checklist, []);
-  assert.equal(del.errors.length, 1);
-});
-
-test('hành hương, mục tiêu dựng sẵn, cài đặt, lộ trình, sổ và trang trùng', () => {
-  const db = emptyDb();
-  db.places.push({ id: 'k', name: '清水寺' });
-  db.books.push({ id: 'b', name: 'Sổ 1', totalPages: 10 });
-  db.items.push({ id: 'g', kind: 'goshuin', placeId: 'k', bookId: 'b', page: 3, date: '2026-01-01' });
-  const refs = createRefs();
-  const found = runFind({ type: 'pilgrimage', q: '霊山寺' }, db, refs).results[0];
-  assert.deepEqual([found.route, found.no], ['shikoku88', 1]);
-  const ward = runFind({ type: 'check', q: 'unesco' }, db, refs).results[0];
-  const plan = run([
-    { op: 'add', type: 'pilgrimage', data: { route: 'shikoku88', no: 1, date: '2026-03-01', goshuin: true } },
-    { op: 'add', type: 'check', data: { group: 'unesco', item: ward.item, done: true } },
-    { op: 'update', type: 'setting', data: { theme: 'dark', monthBudget: 30000 } },
-    { op: 'update', type: 'dayplan', data: { stops: ['清水寺', '清水寺'], startTime: '10:00' } },
-    { op: 'add', type: 'item', data: { place: '清水寺', date: '2026-02-02', book: 'Sổ 1', page: 3 } },
-    { op: 'add', type: 'item', data: { place: '清水寺', date: '2026-02-02', book: 'Sổ 1', page: 11 } },
-  ], db, { refs });
-  assert.equal(plan.errors.length, 2);
-  assert.equal(of(plan, 'progress')[0].id, 'shikoku88:1');
-  assert.equal(of(plan, 'items').length, 1);
-  assert.deepEqual([plan.meta.theme, plan.meta.budget.month, plan.meta.planner.stops, Object.keys(plan.meta.checks.unesco).length], ['dark', 30000, [{ key: 'p:k' }], 1]);
 });
 
 test('tra cứu trả về mã dùng được để sửa', () => {
@@ -146,10 +77,10 @@ test('tra cứu trả về mã dùng được để sửa', () => {
 test('lời nhắc và câu trả lời của trợ lý', () => {
   const doc = describeTypes();
   for (const t of Object.keys(TYPES)) assert.ok(doc.includes(`- ${t} (`), t);
-  const sys = assistantSystem(compactSnapshot(emptyDb(), []));
+  const sys = assistantSystem(compactSnapshot(emptyDb()));
   assert.ok(sys.includes('DỮ LIỆU:') && sys.length < 14000, `${sys.length}`);
   assert.ok(SCREENS.home);
-  assert.deepEqual(assistantResult('Chào bạn'), { say: 'Chào bạn', actions: [], find: [], open: null });
+  assert.deepEqual(assistantResult('Chào bạn'), { say: 'Chào bạn', actions: [], find: [], tools: [], open: null });
   const r = assistantResult('```json\n{"say":"ok","actions":[{"op":"add"},3],"open":"//evil.com"}\n```');
   assert.deepEqual([r.say, r.actions.length, r.open], ['ok', 1, null]);
   assert.throws(() => assistantResult('{"say":"ok","actions":[{"op":"add"'), /cắt giữa chừng/);
@@ -161,4 +92,70 @@ test('đọc ảnh: một ảnh nhiều goshuin', () => {
   const note = photosNote([{ no: 1, takenAt: '2026-01-01', result: r }, { no: 2, error: new Error('x') }]);
   assert.match(note, /"anh":1.*清水寺.*"place":null.*"anh":2,"loi"/);
   assert.equal(photoResult(null).kind, 'other');
+});
+
+test('chuyến đi kèm lịch trình và khoản chi trong một lượt', () => {
+  const db = emptyDb();
+  db.places.push({ id: 'k', name: '清水寺', pref: 26 });
+  const plan = run([
+    { op: 'add', type: 'trip', as: 'n1', data: { name: 'Kyoto', startDate: '2027-01-02', endDate: '2027-01-03', budget: '50,000' } },
+    { op: 'add', type: 'schedule', data: { trip: 'n1', date: '2027-01-02', start: '9:00', place: '清水寺' } },
+    { op: 'add', type: 'schedule', data: { trip: 'n1', date: '2027-01-09', title: 'lạc ngày' } },
+    { op: 'add', type: 'expense', data: { trip: 'n1', amount: 3000 } },
+  ], db);
+  const [trip] = of(plan, 'trips');
+  assert.equal(trip.budget, 50000);
+  assert.deepEqual(trip.timeline.map((e) => [e.start, e.title, e.placeId]), [['09:00', '清水寺', 'k']]);
+  assert.deepEqual(of(plan, 'expenses').map((e) => [e.tripId, e.date]), [[trip.id, '2027-01-02']]);
+  assert.equal(plan.errors.length, 1);
+});
+
+test('sửa và xoá theo mã ngắn', () => {
+  const db = emptyDb();
+  db.places.push({ id: 'k', name: '清水寺', pref: 26, rating: 3, tags: ['a'], goshuin: { fee: 300, open: '08:00' } });
+  db.visits.push({ id: 'v', placeId: 'k', date: '2026-01-01' });
+  const refs = createRefs();
+  const p = refs.of('places', 'k');
+  const plan = run([{ op: 'update', type: 'place', id: p, data: { rating: 5, goshuinFee: 500 } }], db, { refs });
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual([of(plan, 'places')[0].rating, of(plan, 'places')[0].goshuin], [5, { fee: 500, open: '08:00' }]);
+  const del = run([{ op: 'delete', type: 'place', id: p }, { op: 'delete', type: 'visit', id: 'v9' }], db, { refs });
+  assert.equal(del.dels.length, 1);
+  assert.match(del.dels[0].label, /cùng 1 lượt ghé/);
+  assert.equal(del.errors.length, 1);
+});
+
+test('nhật ký, vé tháng, thứ tự đi, cài đặt', () => {
+  const db = emptyDb();
+  db.places.push({ id: 'k', name: '清水寺' }, { id: 'l', name: '東寺' });
+  const plan = run([
+    { op: 'add', type: 'diary', data: { date: '2026-12-26', text: 'Đi chùa với bạn.' } },
+    { op: 'add', type: 'diary', data: { date: '2027-12-26', text: 'tương lai' } },
+    { op: 'update', type: 'pass', data: { from: '中野', to: '新宿', stations: ['中野', '東中野', '新宿'] } },
+    { op: 'update', type: 'dayplan', data: { stops: ['清水寺', '東寺', '清水寺'], startTime: '10:00', goal: 'money', optimize: true } },
+    { op: 'update', type: 'setting', data: { theme: 'dark' } },
+  ], db);
+  assert.equal(plan.errors.length, 1, plan.errors.join());
+  assert.deepEqual(of(plan, 'diaries').map((d) => [d.date, d.text]), [['2026-12-26', 'Đi chùa với bạn.']]);
+  assert.deepEqual([plan.meta.teiki.from, plan.meta.teiki.stations.length], ['中野', 3]);
+  assert.deepEqual([plan.meta.planner.stops.map((s) => s.key), plan.meta.planner.goal, plan.optimize], [['p:k', 'p:l'], 'money', true]);
+  assert.equal(plan.meta.theme, 'dark');
+});
+
+test('gộp hai nơi trùng bằng lệnh của trợ lý', () => {
+  const db = emptyDb();
+  db.places.push({ id: 'a', name: '清水寺' }, { id: 'b', name: '清水寺 (Kyoto)' });
+  db.visits.push({ id: 'v', placeId: 'b', date: '2026-01-01' });
+  const refs = createRefs();
+  const plan = run([{ op: 'update', type: 'merge', data: { keep: refs.of('places', 'a'), drop: refs.of('places', 'b') } }], db, { refs });
+  assert.deepEqual(plan.errors, []);
+  assert.equal(of(plan, 'visits')[0].placeId, 'a');
+  assert.ok(plan.dels.some((d) => d.store === 'places' && d.id === 'b'));
+});
+
+test('trợ lý gọi công cụ ngoài: tối đa ba, bỏ thứ không phải đối tượng', () => {
+  const r = assistantResult('{"say":"","tools":[{"name":"search","q":"a"},"x",{"name":"fare"},{"name":"weather"},{"name":"nearby"}]}');
+  assert.deepEqual(r.tools.map((t) => t.name), ['search', 'fare', 'weather']);
+  assert.match(assistantSystem(compactSnapshot(emptyDb())), /CHƯA DÙNG ĐƯỢC/);
+  assert.doesNotMatch(assistantSystem(compactSnapshot(emptyDb()), { search: true }), /CHƯA DÙNG ĐƯỢC/);
 });

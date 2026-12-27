@@ -1,6 +1,6 @@
 // Bản đồ Leaflet: lớp nền, ghim dạng huy hiệu, vị trí của tôi.
 
-import { html, esc } from '../dom.js';
+import { html, esc, joinText } from '../dom.js';
 import { category } from '../models.js';
 import { hasPos, bounds } from '../lib/geo.js';
 import { currentPosition, reportError } from './core.js';
@@ -82,16 +82,9 @@ export function placeIcon(place, { visited = true } = {}) {
   });
 }
 
-/** Ghim cho một trạm hành hương chưa đi (viền chấm) hoặc đã đi. */
-export function stationIcon(label, done = false) {
-  const L = globalThis.L;
-  return L.divIcon({
-    className: 'pin',
-    html: `<span class="badge sm g-faith${done ? ' done' : ' station'}">${esc(label)}</span>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-    popupAnchor: [0, -14],
-  });
+/** Ghim đánh số thứ tự. */
+export function numberIcon(label) {
+  return globalThis.L.divIcon({ className: 'pin', html: `<span class="badge sm g-culture done">${esc(label)}</span>`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
 export function popupHtml(title, sub, href) {
@@ -122,4 +115,17 @@ export async function showMe(map, state = {}) {
     reportError(err);
     return null;
   }
+}
+
+/** Bản đồ hành trình: nối các lượt ghé [{place, date, time}] theo thứ tự. Trả về hàm dọn dẹp. */
+export function mountJourney(el, stops) {
+  const pts = stops.filter((s) => hasPos(s.place));
+  const map = pts.length ? createMap(el) : null;
+  if (!map) return null;
+  const L = globalThis.L;
+  L.polyline(pts.map((s) => [s.place.lat, s.place.lng]), { color: '#257de0', weight: 4, opacity: 0.85 }).addTo(map);
+  pts.forEach((s, i) => L.marker([s.place.lat, s.place.lng], { icon: numberIcon(String(i + 1)), title: s.place.name }).addTo(map)
+    .bindPopup(popupHtml(s.place.name, joinText([s.date?.slice(5).split('-').reverse().join('/'), s.time], ' '), `#/places/${s.place.id}`)));
+  fitTo(map, pts.map((s) => s.place), { maxZoom: 14 });
+  return () => map.remove();
 }

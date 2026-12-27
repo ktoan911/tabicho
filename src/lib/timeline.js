@@ -22,17 +22,6 @@ export const BOOKING_TYPES = [
   { id: 'other', vi: 'Khác', glyph: '他' },
 ];
 
-/** Mẫu checklist theo loại chuyến đi. */
-export const CHECKLISTS = [
-  { id: 'day', name: 'Đi trong ngày', items: ['Thẻ IC (Suica, PASMO…) đã nạp tiền', 'Tiền mặt, nhất là tiền xu', 'Sạc dự phòng và cáp', 'Nước uống', 'Ô gấp', 'Khăn tay'] },
-  { id: 'overnight', name: 'Qua đêm', items: ['Xác nhận đặt phòng', 'Vé tàu hoặc vé máy bay', 'Thẻ cư trú hoặc hộ chiếu', 'Quần áo theo số ngày', 'Đồ vệ sinh cá nhân', 'Thuốc hay dùng', 'Sạc điện thoại', 'Túi đựng đồ bẩn'] },
-  { id: 'goshuin', name: 'Đi chùa đền, xin goshuin', items: ['Sổ goshuincho', 'Túi bọc sổ', 'Tiền xu 100 và 500 yên', 'Kiểm tra giờ nhận goshuin', 'Giấy lót hoặc kẹp cho goshuin giấy rời'] },
-  { id: 'hike', name: 'Leo núi, đi bộ đường dài', items: ['Giày leo núi', 'Áo mưa', 'Đèn đội đầu', 'Nước ít nhất 1 lít', 'Đồ ăn nhẹ', 'Bản đồ ngoại tuyến', 'Túi đựng rác', 'Báo lịch trình cho người thân'] },
-  { id: 'onsen', name: 'Onsen', items: ['Khăn nhỏ và khăn tắm', 'Đồ thay', 'Dây buộc tóc', 'Tiền xu cho tủ khoá', 'Kiểm tra quy định về hình xăm'] },
-  { id: 'winter', name: 'Mùa đông, vùng tuyết', items: ['Áo giữ nhiệt', 'Găng tay, mũ, khăn', 'Giày chống trượt', 'Miếng dán giữ ấm (kairo)', 'Kem dưỡng ẩm'] },
-  { id: 'summer', name: 'Mùa hè, lễ hội', items: ['Mũ và kem chống nắng', 'Quạt cầm tay', 'Khăn lạnh', 'Viên muối hoặc nước điện giải', 'Thuốc chống côn trùng', 'Tấm trải ngồi xem pháo hoa'] },
-];
-
 const startKey = (e) => e.start || e.aStart || '99:99';
 
 /** Sắp theo ngày rồi giờ bắt đầu; mục không có giờ nằm cuối ngày, giữ thứ tự nhập. */
@@ -136,19 +125,6 @@ export function punctuality(entries = []) {
   const onTime = rows.filter((r) => Math.abs(r.delay) <= 10).length;
   const avgDelay = Math.round(rows.reduce((n, r) => n + r.delay, 0) / rows.length);
   return { count: rows.length, onTime, avgDelay, rows };
-}
-
-/** Tiến độ checklist. */
-export function checklistProgress(list = []) {
-  const done = list.filter((i) => i.done).length;
-  return { done, total: list.length, left: list.length - done };
-}
-
-/** Gộp một mẫu checklist vào danh sách hiện có, bỏ mục trùng chữ. */
-export function mergeChecklist(list = [], template, makeId) {
-  const have = new Set(list.map((i) => i.text.trim().toLowerCase()));
-  const extra = (template?.items || []).filter((t) => !have.has(t.trim().toLowerCase())).map((text) => ({ id: makeId(), text, done: false }));
-  return [...list, ...extra];
 }
 
 /** Vé và đặt chỗ sắp theo ngày giờ; mục không có ngày nằm cuối. */

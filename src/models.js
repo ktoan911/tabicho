@@ -24,20 +24,13 @@ export const CATEGORIES = [
   { id: 'other', glyph: '他', vi: 'Khác', ja: 'その他', group: 'other' },
 ];
 
-export const GROUPS = [
-  { id: 'faith', vi: 'Chùa và đền' },
-  { id: 'culture', vi: 'Văn hoá, lịch sử' },
-  { id: 'nature', vi: 'Thiên nhiên' },
-  { id: 'other', vi: 'Khác' },
-];
-
 const CAT_BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 export function category(id) {
   return CAT_BY_ID.get(id) || CAT_BY_ID.get('other');
 }
 export const isFaith = (catId) => catId === 'temple' || catId === 'shrine';
 
-/** Loại vật sưu tầm. Goshuin nằm trong mục Chùa đền; các loại khác nằm trong "Sưu tập khác". */
+/** Loại dấu và thẻ, cùng nằm trong album Goshuin. */
 export const KINDS = [
   { id: 'goshuin', name: 'Goshuin', ja: '御朱印', glyph: '印' },
   { id: 'gojoin', name: 'Gojōin (dấu lâu đài)', ja: '御城印', glyph: '城' },
@@ -85,15 +78,6 @@ export const CHARM_TYPES = [
   { id: 'anzan', ja: '安産', vi: 'Sinh nở' },
   { id: 'kaiun', ja: '開運', vi: 'Khai vận' },
   { id: 'other', ja: 'その他', vi: 'Khác' },
-];
-
-export const REMINDER_KINDS = [
-  { id: 'limited', vi: 'Goshuin giới hạn' },
-  { id: 'festival', vi: 'Lễ hội' },
-  { id: 'ennichi', vi: 'Ngày lễ hằng tháng (縁日)' },
-  { id: 'season', vi: 'Mùa đẹp (hoa, lá đỏ…)' },
-  { id: 'booking', vi: 'Đặt vé, đặt phòng' },
-  { id: 'other', vi: 'Khác' },
 ];
 
 export const EXPENSE_TYPES = [

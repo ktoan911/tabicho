@@ -8,9 +8,9 @@ const routes = [...main.matchAll(/^ {2}\['([^']+)', [\w.]+\],$/gm)].map((m) => m
 const ui = readdirSync('src/ui').filter((f) => f !== 'guide.js').map((f) => readFileSync(`src/ui/${f}`, 'utf8')).join('\n') + main;
 
 test('mọi màn hình đều có hướng dẫn, và hướng dẫn nào cũng ứng với một màn hình', () => {
-  assert.ok(routes.length > 30);
+  assert.equal(routes.length, 18);
   const without = routes.filter((r) => !guideKey(r));
-  assert.deepEqual(without, ['print/goshuin', 'guide']);
+  assert.deepEqual(without, ['guide']);
   for (const key of Object.keys(GUIDES)) assert.ok(routes.includes(key), key);
 });
 

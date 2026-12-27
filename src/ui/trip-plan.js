@@ -1,21 +1,21 @@
-// Các tab mở rộng của trang chuyến đi: lịch trình theo giờ, chuẩn bị (checklist, vé), chi phí (ngân sách, chia tiền).
+// Hai tab của trang chuyến đi: lịch trình theo giờ (kèm bản đồ, thời tiết) và chi phí.
 
 import { html, icon, joinText, attr } from '../dom.js';
 import { EXPENSE_TYPES, byId } from '../models.js';
 import { today, fmtDate, fmtDateLong, addDays, diffDays, hmToMin, isYmd, fmtDuration } from '../lib/dates.js';
 import { fmtYen } from '../lib/text.js';
-import { ENTRY_TYPES, BOOKING_TYPES, CHECKLISTS, byDay, shiftFrom, lateness, warnings, checklistProgress, mergeChecklist, sortBookings } from '../lib/timeline.js';
-import { budgetState, settle, compareOptions } from '../lib/money.js';
-import { crowdLevel } from '../lib/seasons.js';
+import { ENTRY_TYPES, BOOKING_TYPES, byDay, sortEntries, shiftFrom, lateness, warnings, sortBookings } from '../lib/timeline.js';
+import { budgetState } from '../lib/money.js';
 import { holidayOn } from '../lib/holidays.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, chooseDialog, emptyState, progressBar, copyText, rerender } from './core.js';
+import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, emptyState, progressBar, rerender } from './core.js';
 import { placeField, wirePlaceField } from './widgets.js';
 import { quickCreatePlace } from './place-form.js';
-import { forecastFor } from './tools-view.js';
+import { mountRoute } from './planner.js';
+import { weatherFor, placeSpot } from './tools.js';
+import { forecastLine, climateLine } from '../lib/weather.js';
 import { hasPos } from '../lib/geo.js';
 
-export const ME = 'Tôi';
 const fresh = (trip) => store.get('trips', trip.id) || trip;
 const patch = (trip, changes) => store.save('trips', { ...fresh(trip), ...changes });
 const nowHm = () => {
@@ -26,23 +26,34 @@ const tripDays = (trip) => {
   const end = trip.endDate && trip.endDate >= trip.startDate ? trip.endDate : trip.startDate;
   return Array.from({ length: Math.min(60, diffDays(trip.startDate, end) + 1) }, (_, i) => addDays(trip.startDate, i));
 };
-export const membersOf = (trip) => [ME, ...(trip.members || []).filter((m) => m && m !== ME)];
 const typeOf = (id) => byId(ENTRY_TYPES, id) || ENTRY_TYPES[1];
 const lastTrainOf = (trip) => trip.lastTrain || store.all('stations').find((s) => s.home && s.lastTrain)?.lastTrain || '';
 
 // ---------- Lịch trình theo giờ ----------
 
-/** Dự báo đã tải cho từng chuyến (chỉ giữ trong bộ nhớ). tripId → {spot, list} */
+/** Thời tiết đã tải cho từng chuyến (chỉ giữ trong bộ nhớ). tripId → {days: Map ngày → dự báo kèm nơi, climate, label} */
 const tripWeather = new Map();
 
-/** Nơi lấy dự báo cho chuyến: địa điểm đầu tiên có toạ độ trong lịch trình, nếu không có thì là nhà. */
-function weatherSpot(trip) {
-  for (const e of trip.timeline || []) {
-    const p = e.placeId ? store.get('places', e.placeId) : null;
-    if (hasPos(p)) return { lat: p.lat, lng: p.lng, label: p.name };
+/** Nơi xem thời tiết cho mỗi ngày: địa điểm đầu tiên có vị trí hoặc tỉnh; ngày không có thì theo ngày trước. */
+function weatherSpots(trip) {
+  const out = [];
+  let last = null;
+  for (const date of tripDays(trip)) {
+    const e = (trip.timeline || []).find((x) => x.date === date && x.type !== 'move' && placeSpot(store.get('places', x.placeId)));
+    last = e ? placeSpot(store.get('places', e.placeId)) : last;
+    if (last && date >= today()) out.push({ date, spot: last });
   }
-  const home = store.getMeta('home', null);
-  return hasPos(home) ? { lat: home.lat, lng: home.lng, label: home.label || 'Nhà' } : null;
+  return out;
+}
+
+async function loadTripWeather(trip) {
+  const out = { days: new Map(), climate: null, label: '' };
+  for (const { date, spot } of weatherSpots(trip)) {
+    const w = await weatherFor(spot, date, date);
+    if (w.list[0]) out.days.set(date, { ...w.list[0], where: spot.label });
+    if (w.climate && !out.climate) Object.assign(out, { climate: w.climate, label: spot.label });
+  }
+  tripWeather.set(trip.id, out);
 }
 
 function openEntryForm(trip, entry = null, preset = {}) {
@@ -149,9 +160,8 @@ export function planTab(trip) {
   const late = lateness(list, now, hmToMin(nowHm()));
   const planned = list.reduce((n, e) => n + (Number(e.cost) || 0), 0);
   const weather = tripWeather.get(trip.id) || null;
-  const spot = weatherSpot(trip);
-  // Dự báo chỉ có cho 7 ngày tới, nên chỉ mời xem khi chuyến đi đã gần.
-  const weatherUseful = !!spot && days.some((d) => d.date >= now && diffDays(now, d.date) <= 6);
+  const canWeather = weatherSpots(trip).length > 0;
+  const routeStops = [...new Map(sortEntries(list).filter((e) => e.type !== 'move' && hasPos(placeOf(e.placeId))).map((e) => [e.placeId, { ...placeOf(e.placeId), sub: joinText([fmtDate(e.date), e.start], ' '), href: `#/places/${e.placeId}` }])).values()];
 
   const row = (e, warn) => {
     const t = typeOf(e.type);
@@ -180,28 +190,39 @@ export function planTab(trip) {
       <button type="button" class="btn btn-primary grow" data-act="add-entry">${icon('plus', 18)}<span>Thêm mục</span></button>
       ${late ? html`<button type="button" class="btn grow" data-act="late">${icon('clock', 18)}<span>Tôi đang trễ ${late.minutes} phút</span></button>` : ''}
     </div>
-    ${weatherUseful ? html`<p class="small">${weather ? `Thời tiết lấy tại ${weather.spot.label} (Open-Meteo).` : ''} <button type="button" class="linklike" data-act="trip-weather">${weather ? 'Tải lại dự báo' : 'Xem thời tiết các ngày đi'}</button></p>` : ''}
+    ${canWeather ? html`<p class="small"><button type="button" class="linklike" data-act="trip-weather">${weather ? 'Tải lại thời tiết' : 'Xem thời tiết các ngày đi, có tuyết không'}</button></p>` : ''}
+    ${weather?.climate ? html`<p class="notice">${weather.label}, ${climateLine(weather.climate)}.</p>` : ''}
     ${days.length ? html`<div class="list strip g-culture">${days.map((day) => {
       const warn = warnings(day.entries, { placeOf, lastTrain });
-      const crowd = crowdLevel(day.date);
       const hol = holidayOn(day.date);
-      const wx = weather?.list.find((f) => f.date === day.date);
+      const wx = weather?.days.get(day.date);
       const backups = day.entries.filter((e) => e.alt && (!e.status || e.status === 'plan')).length;
-      return html`<p class="strip-day">${fmtDateLong(day.date)}${hol ? html` <span class="tag">${hol.vi}</span>` : ''}${crowd.level >= 3 ? html` <span class="tag shu">dự đoán ${crowd.label.toLowerCase()}</span>` : ''}${wx ? html` <span class="tag${wx.wet ? ' hot' : ''}">${wx.label}${wx.tmax != null ? `, ${Math.round(wx.tmin)}–${Math.round(wx.tmax)}°C` : ''}${wx.pop != null ? `, mưa ${Math.round(wx.pop)}%` : ''}</span>` : ''}</p>
-        ${wx?.wet ? html`<p class="strip-leg late">${backups ? `Có thể mưa: ${backups} mục đã có phương án dự phòng.` : 'Có thể mưa, mà ngày này chưa có phương án dự phòng nào.'}</p>` : ''}
+      return html`<p class="strip-day">${fmtDateLong(day.date)}${hol ? html` <span class="tag">${hol.vi}</span>` : ''}${wx ? html` <span class="tag${wx.wet || wx.snow ? ' hot' : ''}">${forecastLine(wx)}</span>` : ''}</p>
+        ${wx?.wet ? html`<p class="strip-leg late">${backups ? `${wx.snow ? 'Có tuyết' : 'Có thể mưa'}: ${backups} mục đã có phương án dự phòng.` : `${wx.snow ? 'Có tuyết' : 'Có thể mưa'}, mà ngày này chưa có phương án dự phòng nào.`}</p>` : ''}
         ${day.entries.map((e) => row(e, warn.filter((w) => w.id === e.id)))}`;
     })}</div>` : emptyState('Chưa có lịch trình', 'Xếp từng chặng theo giờ: đi tàu, tham quan, ăn, nghỉ. Trong chuyến đi bạn đánh dấu xong từng mục để so giờ dự kiến với giờ thật.')}
     ${list.length ? html`<p class="lede small">${joinText([`${list.filter((e) => e.status === 'done').length}/${list.length} mục đã xong`, planned ? `dự kiến chi ${fmtYen(planned)}` : '', lastTrain ? `chuyến tàu cuối ${lastTrain}` : ''], ' / ')}</p>` : ''}
+    ${routeStops.length ? html`<section><div class="section-head"><h2>Trên bản đồ</h2><button type="button" class="linklike" data-act="to-planner">Sắp thứ tự đi</button></div><div class="map small" data-trip-map aria-label="Lịch trình trên bản đồ"></div></section>` : ''}
+    ${bookingsBlock(trip)}
   </div>`;
 
   return {
     body,
+    mount: (root) => mountRoute(root.querySelector('[data-trip-map]'), routeStops),
     actions: {
+      'to-planner': async () => {
+        const now0 = today();
+        const day = days.find((x) => x.date >= now0) || days[0];
+        const keys = [...new Set(day.entries.filter((e) => e.type !== 'move' && hasPos(placeOf(e.placeId))).map((e) => `p:${e.placeId}`))];
+        await store.setMeta('planner', { ...(store.getMeta('planner', {}) || {}), name: trip.name, date: day.date, startTime: day.entries.find((e) => e.start)?.start || '09:00', stops: keys.map((key) => ({ key })) });
+        location.hash = '#/planner';
+        toast(`Đã đưa ${keys.length} điểm của ngày ${fmtDate(day.date)} sang Thứ tự đi.`);
+      },
       'add-entry': () => openEntryForm(trip, null, { start: (trip.timeline || []).length ? '' : '09:00' }),
       'trip-weather': async (el) => {
         el.disabled = true;
         try {
-          tripWeather.set(trip.id, { spot, list: await forecastFor(spot) });
+          await loadTripWeather(fresh(trip));
         } finally {
           el.disabled = false;
         }
@@ -238,134 +259,19 @@ export function planTab(trip) {
   };
 }
 
-// ---------- Chuẩn bị: checklist, vé và đặt chỗ ----------
-
+// Vé và chỗ đặt đã lưu từ bản trước: vẫn hiện để không mất mã đặt chỗ.
 const BOOKING_EXPENSE = { train: 'transport', flight: 'transport', bus: 'transport', hotel: 'stay', ticket: 'ticket', other: 'other' };
 
-/** Giữ lịch nhắc "đặt trước ngày…" khớp với trạng thái của vé. */
-async function syncBookingReminder(trip, booking) {
-  const want = !booking.booked && isYmd(booking.bookBy);
-  if (want) {
-    const saved = await store.save('reminders', { ...(store.get('reminders', booking.reminderId) || {}), title: `Đặt: ${booking.title}`, kind: 'booking', repeat: 'none', startDate: booking.bookBy, endDate: booking.bookBy, leadDays: 7, notes: `Cho chuyến ${trip.name}` });
-    return saved.id;
-  }
-  if (booking.reminderId && store.get('reminders', booking.reminderId)) await store.remove('reminders', booking.reminderId);
-  return null;
+function bookingsBlock(trip) {
+  const list = sortBookings(trip.bookings || []);
+  if (!list.length) return '';
+  return html`<section><div class="section-head"><h2>Vé và chỗ đã đặt</h2></div>
+    <ul class="list">${list.map((b) => html`<li class="row"><span class="badge">${(byId(BOOKING_TYPES, b.type) || BOOKING_TYPES.at(-1)).glyph}</span>
+      <span class="row-main"><span class="row-title">${b.title}</span><span class="row-meta">${joinText([joinText([b.date ? fmtDate(b.date) : '', b.time], ' '), b.code ? `mã ${b.code}` : '', b.booked ? '' : 'chưa đặt', b.note], ' / ')}</span></span>
+      <span class="row-end num">${b.price ? fmtYen(b.price) : ''}</span></li>`)}</ul></section>`;
 }
 
-function openBookingForm(trip, booking = null) {
-  const isNew = !booking;
-  const b = { type: 'train', booked: true, date: trip.startDate, ...(booking || {}) };
-  return openSheet({
-    title: isNew ? 'Thêm vé hoặc đặt chỗ' : 'Sửa vé, đặt chỗ',
-    tall: true,
-    body: html`<form class="form" data-submit="save" novalidate>
-      ${field({ name: 'type', label: 'Loại', type: 'select', value: b.type, options: BOOKING_TYPES.map((t) => [t.id, t.vi]) })}
-      ${field({ name: 'title', label: 'Tên', value: b.title, required: true, placeholder: 'Nozomi 215, khách sạn…' })}
-      ${field({ name: 'date', label: 'Ngày', type: 'date', value: b.date })}
-      ${field({ name: 'time', label: 'Giờ', type: 'time', value: b.time })}
-      ${field({ name: 'endDate', label: 'Đến ngày (trả phòng)', type: 'date', value: b.endDate })}
-      ${field({ name: 'price', label: 'Giá', type: 'number', value: b.price, suffix: 'yên', min: 0, step: 10, inputmode: 'numeric' })}
-      ${field({ name: 'code', label: 'Mã đặt chỗ, số ghế', value: b.code, full: true })}
-      ${field({ name: 'booked', label: 'Đã đặt xong', type: 'checkbox', value: b.booked, full: true })}
-      ${field({ name: 'bookBy', label: 'Cần đặt trước ngày', type: 'date', value: b.bookBy, hint: 'Nếu chưa đặt, app tạo lịch nhắc cho ngày này.' })}
-      ${field({ name: 'note', label: 'Ghi chú', type: 'textarea', value: b.note, full: true, rows: 2 })}
-      <div class="btn-row end">
-        ${isNew ? '' : html`<button type="button" class="btn btn-danger" data-act="delete">${icon('trash', 18)}<span>Xoá</span></button><span class="grow"></span>`}
-        <button type="button" class="btn" data-act="close-sheet">Huỷ</button>
-        <button type="submit" class="btn btn-primary">Lưu</button>
-      </div>
-    </form>`,
-    actions: {
-      delete: async () => {
-        await syncBookingReminder(trip, { ...booking, booked: true });
-        await patch(trip, { bookings: (fresh(trip).bookings || []).filter((x) => x.id !== booking.id) });
-        closeSheet({ deleted: true });
-      },
-      save: async (form) => {
-        const f = readForm(form);
-        if (!f.title) {
-          formError(form, 'Cần có tên vé hoặc chỗ đặt.');
-          return;
-        }
-        const rec = { ...(booking || {}), id: booking?.id || store.uid(), ...f };
-        rec.reminderId = await syncBookingReminder(trip, rec);
-        const list = fresh(trip).bookings || [];
-        await patch(trip, { bookings: isNew ? [...list, rec] : list.map((x) => (x.id === rec.id ? rec : x)) });
-        form.dataset.dirty = '';
-        closeSheet(rec);
-        if (rec.reminderId) toast(`Đã tạo lịch nhắc đặt trước ngày ${fmtDate(rec.bookBy)}.`);
-      },
-    },
-  });
-}
-
-export function prepTab(trip) {
-  const checklist = trip.checklist || [];
-  const prog = checklistProgress(checklist);
-  const bookings = sortBookings(trip.bookings || []);
-  const bookingTotal = bookings.reduce((n, b) => n + (Number(b.price) || 0), 0);
-  const daysTo = diffDays(today(), trip.startDate);
-
-  const body = html`<div class="stack-lg">
-    <section>
-      <div class="section-head"><h2>Checklist chuẩn bị</h2>${prog.total ? html`<span class="num">${prog.done}/${prog.total}</span>` : ''}</div>
-      ${prog.total ? html`${progressBar(prog.done, prog.total, 'Tiến độ chuẩn bị')}
-        ${daysTo >= 0 && daysTo <= 3 && prog.left ? html`<p class="notice" style="margin-top:10px">Còn ${prog.left} việc chưa xong, ${daysTo === 0 ? 'hôm nay khởi hành' : `còn ${daysTo} ngày nữa khởi hành`}.</p>` : ''}
-        <ul class="list todo" style="margin-top:10px">${checklist.map((i) => html`<li class="row">
-          <label class="check grow"><input type="checkbox" data-change="toggle" data-id="${i.id}"${attr('checked', i.done)}><span${i.done ? html` class="struck"` : ''}>${i.text}</span></label>
-          <button type="button" class="icon-btn" data-act="del-item" data-id="${i.id}" aria-label="Xoá: ${i.text}">${icon('x', 18)}</button>
-        </li>`)}</ul>` : html`<p class="lede small">Chưa có việc nào. Thêm từng việc, hoặc lấy một danh sách mẫu theo loại chuyến đi.</p>`}
-      <form class="inline-add" data-submit="add-item" novalidate>
-        <input type="text" name="text" placeholder="Thêm việc cần chuẩn bị" aria-label="Việc cần chuẩn bị" autocomplete="off">
-        <button type="submit" class="btn">Thêm</button>
-      </form>
-      <div class="btn-row" style="margin-top:10px"><button type="button" class="btn btn-sm" data-act="template">${icon('list', 18)}<span>Lấy danh sách mẫu</span></button></div>
-    </section>
-
-    <section>
-      <div class="section-head"><h2>Vé và đặt chỗ</h2>${bookingTotal ? html`<span class="num">${fmtYen(bookingTotal)}</span>` : ''}</div>
-      ${bookings.length ? html`<ul class="list">${bookings.map((b) => {
-        const t = byId(BOOKING_TYPES, b.type) || BOOKING_TYPES[BOOKING_TYPES.length - 1];
-        const due = !b.booked && isYmd(b.bookBy) ? diffDays(today(), b.bookBy) : null;
-        return html`<li><button type="button" class="row" data-act="edit-booking" data-id="${b.id}">
-          <span class="badge${b.booked ? '' : ' wish'}">${t.glyph}</span>
-          <span class="row-main"><span class="row-title">${b.title}</span>
-          <span class="row-meta">${joinText([t.vi, joinText([b.date ? fmtDate(b.date) : '', b.time], ' '), b.code ? `mã ${b.code}` : ''], ' / ')}</span>
-          ${b.booked ? '' : html`<span class="row-meta${due != null && due <= 7 ? ' late' : ''}">Chưa đặt${due != null ? (due < 0 ? `, đã quá hạn ${-due} ngày` : `, cần đặt trước ${fmtDate(b.bookBy)}`) : ''}</span>`}</span>
-          <span class="row-end num">${b.price ? fmtYen(b.price) : ''}</span>
-        </button></li>`;
-      })}</ul>` : html`<p class="lede small">Lưu vé tàu, vé máy bay, đặt phòng và vé tham quan ở đây để lúc cần mở ra là thấy mã đặt chỗ.</p>`}
-      <div class="btn-row" style="margin-top:10px"><button type="button" class="btn" data-act="add-booking">${icon('plus', 18)}<span>Thêm vé hoặc đặt chỗ</span></button></div>
-    </section>
-  </div>`;
-
-  return {
-    body,
-    actions: {
-      toggle: (el) => patch(trip, { checklist: (fresh(trip).checklist || []).map((i) => (i.id === el.dataset.id ? { ...i, done: el.checked } : i)) }),
-      'del-item': (el) => patch(trip, { checklist: (fresh(trip).checklist || []).filter((i) => i.id !== el.dataset.id) }),
-      'add-item': async (form) => {
-        const text = form.elements.text.value.trim();
-        if (!text) return;
-        await patch(trip, { checklist: [...(fresh(trip).checklist || []), { id: store.uid(), text, done: false }] });
-      },
-      template: async () => {
-        const id = await chooseDialog('Danh sách mẫu', CHECKLISTS.map((c) => ({ id: c.id, label: c.name, hint: `${c.items.length} việc` })));
-        const tpl = CHECKLISTS.find((c) => c.id === id);
-        if (!tpl) return;
-        const before = fresh(trip).checklist || [];
-        const after = mergeChecklist(before, tpl, store.uid);
-        await patch(trip, { checklist: after });
-        toast(`Đã thêm ${after.length - before.length} việc từ mẫu “${tpl.name}”.`);
-      },
-      'add-booking': () => openBookingForm(trip),
-      'edit-booking': (el) => openBookingForm(trip, (fresh(trip).bookings || []).find((b) => b.id === el.dataset.id)),
-    },
-  };
-}
-
-// ---------- Chi phí: ngân sách, dự kiến và thực tế, chia tiền, so sánh phương án ----------
+// ---------- Chi phí: ngân sách, dự kiến và thực tế ----------
 
 export function budgetBlock(spent, budget, label = 'Ngân sách') {
   const b = budgetState(spent, budget);
@@ -377,54 +283,16 @@ export function budgetBlock(spent, budget, label = 'Ngân sách') {
   </div>`;
 }
 
-function openOptionForm(trip, option = null) {
-  const isNew = !option;
-  const o = option || {};
-  return openSheet({
-    title: isNew ? 'Thêm phương án di chuyển' : 'Sửa phương án',
-    body: html`<form class="form" data-submit="save" novalidate>
-      ${field({ name: 'name', label: 'Phương án', value: o.name, required: true, full: true, placeholder: 'Shinkansen, xe buýt đêm, tàu thường…' })}
-      ${field({ name: 'cost', label: 'Chi phí', type: 'number', value: o.cost, suffix: 'yên', min: 0, step: 10, inputmode: 'numeric' })}
-      ${field({ name: 'minutes', label: 'Thời gian', type: 'number', value: o.minutes, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric' })}
-      <div class="btn-row end">
-        ${isNew ? '' : html`<button type="button" class="btn btn-danger" data-act="delete">Xoá</button><span class="grow"></span>`}
-        <button type="button" class="btn" data-act="close-sheet">Huỷ</button><button type="submit" class="btn btn-primary">Lưu</button>
-      </div>
-    </form>`,
-    actions: {
-      delete: async () => {
-        await patch(trip, { options: (fresh(trip).options || []).filter((x) => x.id !== option.id) });
-        closeSheet(true);
-      },
-      save: async (form) => {
-        const f = readForm(form);
-        if (!f.name) {
-          formError(form, 'Đặt tên cho phương án.');
-          return;
-        }
-        const rec = { id: option?.id || store.uid(), name: f.name, cost: f.cost || 0, minutes: f.minutes || 0 };
-        const list = fresh(trip).options || [];
-        await patch(trip, { options: isNew ? [...list, rec] : list.map((x) => (x.id === rec.id ? rec : x)) });
-        form.dataset.dirty = '';
-        closeSheet(rec);
-      },
-    },
-  });
-}
-
 /**
  * @param {object} trip
  * @param {{expenses: object[], total: number, onSite: number, spent: number}} d
  * @param {{openExpense: (expense?: object, preset?: object) => void}} hooks
  */
 export function costTab(trip, d, hooks) {
-  const members = membersOf(trip);
   const planned = (trip.bookings || []).reduce((n, b) => n + (Number(b.price) || 0), 0) + (trip.timeline || []).reduce((n, e) => n + (Number(e.cost) || 0), 0);
   const days = tripDays(trip).length;
   const byType = EXPENSE_TYPES.map((t) => ({ ...t, value: d.expenses.filter((e) => (e.type || 'other') === t.id).reduce((n, e) => n + (Number(e.amount) || 0), 0) + (t.id === 'ticket' ? d.onSite : 0) })).filter((t) => t.value > 0);
   const max = Math.max(1, ...byType.map((t) => t.value));
-  const split = members.length > 1 ? settle(d.expenses, members) : null;
-  const options = compareOptions(trip.options || []);
   const unbilled = (trip.bookings || []).filter((b) => Number(b.price) > 0 && !b.expenseId);
 
   const body = html`<div class="stack-lg">
@@ -446,34 +314,12 @@ export function costTab(trip, d, hooks) {
       ${d.expenses.length || d.onSite ? html`<ul class="list" style="margin-top:10px">
         ${d.expenses.map((e) => html`<li><button type="button" class="row" data-act="edit-expense" data-id="${e.id}">
           <span class="row-main"><span class="row-title">${e.note || byId(EXPENSE_TYPES, e.type)?.vi || 'Khoản chi'}</span>
-          <span class="row-meta">${joinText([byId(EXPENSE_TYPES, e.type)?.vi, fmtDate(e.date), members.length > 1 ? `${e.paidBy || ME} trả` : ''], ' / ')}</span></span>
+          <span class="row-meta">${joinText([byId(EXPENSE_TYPES, e.type)?.vi, fmtDate(e.date)], ' / ')}</span></span>
           <span class="row-end num">${fmtYen(e.amount)}</span>
         </button></li>`)}
         ${d.onSite ? html`<li class="row"><span class="row-main"><span class="row-title">Chi tại các điểm tham quan</span><span class="row-meta">Cộng từ các lượt ghé</span></span><span class="row-end num">${fmtYen(d.onSite)}</span></li>` : ''}
       </ul>` : html`<p class="lede small">Chưa ghi khoản chi nào.</p>`}
       ${unbilled.length ? html`<p class="notice" style="margin-top:10px">${unbilled.length} vé đã lưu chưa tính vào khoản chi. <button type="button" class="linklike" data-act="bill">Đưa vào khoản chi</button></p>` : ''}
-    </section>
-
-    ${split ? html`<section>
-      <div class="section-head"><h2>Chia tiền</h2><span class="num">${fmtYen(split.total)}</span></div>
-      <ul class="list">${split.members.map((m) => html`<li class="row">
-        <span class="row-main"><span class="row-title">${m}</span><span class="row-meta">Đã trả ${fmtYen(split.paid[m]) || '¥0'}, phần mình ${fmtYen(split.share[m]) || '¥0'}</span></span>
-        <span class="row-end num${split.balance[m] < 0 ? ' late' : ''}">${split.balance[m] === 0 ? 'đủ' : `${split.balance[m] > 0 ? '+' : '−'}${fmtYen(Math.abs(split.balance[m]))}`}</span>
-      </li>`)}</ul>
-      ${split.transfers.length ? html`<div class="plate pad stack" style="margin-top:10px">
-        ${split.transfers.map((t) => html`<p><strong>${t.from}</strong> chuyển cho <strong>${t.to}</strong> <span class="num">${fmtYen(t.amount)}</span></p>`)}
-        <div class="btn-row"><button type="button" class="btn btn-sm" data-act="copy-split">${icon('share', 18)}<span>Chép để gửi cho nhóm</span></button></div>
-      </div>` : html`<p class="lede small" style="margin-top:10px">${split.total ? 'Mọi người đã cân bằng.' : 'Ghi khoản chi và chọn người trả để tính ai cần chuyển cho ai.'}</p>`}
-      <p class="lede small">Chi tại các điểm tham quan không nằm trong phần chia tiền.</p>
-    </section>` : html`<p class="lede small">Đi cùng bạn bè? Thêm tên họ trong phần sửa chuyến đi để chia tiền.</p>`}
-
-    <section>
-      <div class="section-head"><h2>So sánh cách di chuyển</h2><button type="button" class="linklike" data-act="add-option">Thêm phương án</button></div>
-      ${options.length ? html`<ul class="list">${options.map((o) => html`<li><button type="button" class="row" data-act="edit-option" data-id="${o.id}">
-        <span class="row-main"><span class="row-title">${o.name} ${o.cheapest ? html`<span class="tag hot">rẻ nhất</span>` : ''} ${o.fastest ? html`<span class="tag">nhanh nhất</span>` : ''}</span>
-        <span class="row-meta">${joinText([o.minutes ? fmtDuration(o.minutes) : '', o.extra > 0 ? `đắt hơn ${fmtYen(o.extra)}` : '', o.savedMin > 0 ? `nhanh hơn ${fmtDuration(o.savedMin)}` : '', o.yenPerHourSaved ? `${fmtYen(o.yenPerHourSaved)} cho mỗi giờ tiết kiệm` : ''], ' / ')}</span></span>
-        <span class="row-end num">${fmtYen(o.cost) || '¥0'}</span>
-      </button></li>`)}</ul>` : html`<p class="lede small">Ghi giá và thời gian của từng cách đi (shinkansen, xe buýt đêm, tàu thường) để thấy trả thêm bao nhiêu cho mỗi giờ tiết kiệm.</p>`}
     </section>
   </div>`;
 
@@ -482,24 +328,18 @@ export function costTab(trip, d, hooks) {
     actions: {
       'add-expense': () => hooks.openExpense(),
       'edit-expense': (el) => hooks.openExpense(store.get('expenses', el.dataset.id)),
-      'add-option': () => openOptionForm(trip),
-      'edit-option': (el) => openOptionForm(trip, (fresh(trip).options || []).find((o) => o.id === el.dataset.id)),
       bill: async () => {
         const cur = fresh(trip);
         const entries = [];
         const bookings = (cur.bookings || []).map((b) => {
           if (!(Number(b.price) > 0) || b.expenseId) return b;
           const id = store.uid();
-          entries.push(['expenses', { id, tripId: trip.id, amount: Math.round(b.price), type: BOOKING_EXPENSE[b.type] || 'other', date: isYmd(b.date) ? b.date : trip.startDate, note: b.title, paidBy: ME }]);
+          entries.push(['expenses', { id, tripId: trip.id, amount: Math.round(b.price), type: BOOKING_EXPENSE[b.type] || 'other', date: isYmd(b.date) ? b.date : trip.startDate, note: b.title }]);
           return { ...b, expenseId: id };
         });
         if (!entries.length) return;
         await store.saveMany([...entries, ['trips', { ...cur, bookings }]]);
         toast(`Đã đưa ${entries.length} vé vào khoản chi.`);
-      },
-      'copy-split': async () => {
-        const text = [`Chia tiền chuyến ${trip.name} (tổng ${fmtYen(split.total)})`, ...split.transfers.map((t) => `${t.from} → ${t.to}: ${fmtYen(t.amount)}`)].join('\n');
-        toast((await copyText(text)) ? 'Đã chép. Dán vào nhóm chat của bạn.' : 'Không chép được. Hãy thử lại.');
       },
     },
   };

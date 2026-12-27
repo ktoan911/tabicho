@@ -1,8 +1,6 @@
 // Form địa điểm và form lượt ghé.
 
 import { html, icon, $, attr } from '../dom.js';
-import { THEMES } from '../lib/seasons.js';
-import { parseDayMonth, showDayMonth } from '../lib/daymonth.js';
 import { isFaith, category } from '../models.js';
 import { today, isYmd, fmtDate } from '../lib/dates.js';
 import { validLatLng } from '../lib/geo.js';
@@ -50,25 +48,20 @@ export function openPlaceForm(place = null, preset = {}) {
       <label class="check"><input type="radio" name="status" value="wish"${attr('checked', status === 'wish')} data-change="status"><span>Muốn đi</span></label>
     </fieldset>
     <div class="full" data-visit-date${attr('hidden', status !== 'visited')}>${field({ name: 'visitDate', label: 'Ngày đến', type: 'date', value: preset.date || today(), max: today() })}</div>`
-      : field({ name: 'wish', label: 'Muốn đi (lại)', type: 'checkbox', value: p.wish, full: true, hint: 'Hiện trong danh sách muốn đi và phần gợi ý gần đây.' })}
+      : field({ name: 'wish', label: 'Muốn đi (lại)', type: 'checkbox', value: p.wish, full: true, hint: 'Hiện trong danh sách muốn đi và phần đi tiếp gần đó.' })}
     ${field({ name: 'rating', label: 'Đánh giá của bạn', type: 'rating', value: p.rating, full: true })}
-    ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình', hint: 'Thẻ “hoàng hôn”, “bình minh”, “cảnh đêm” dùng được với bộ lọc cảnh ở danh sách địa điểm.' })}
+    ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình' })}
     ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: p.notes, full: true, rows: 3 })}
     ${field({ name: 'url', label: 'Trang web', type: 'url', value: p.url, full: true, placeholder: 'https://' })}
-    ${field({ name: 'stayMin', label: 'Thời gian tham quan dự kiến', type: 'number', value: p.stayMin, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric', hint: 'Dùng khi xếp lộ trình.' })}
-    <details class="group"${attr('open', !!(p.fee != null && p.fee !== '') || !!p.openFrom || !!(p.seasons || []).length || !!p.bestFrom)}>
-      <summary>Giá vé, giờ mở cửa, mùa đẹp</summary>
+    ${field({ name: 'stayMin', label: 'Thời gian tham quan dự kiến', type: 'number', value: p.stayMin, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric', hint: 'Dùng khi xếp thứ tự đi.' })}
+    <details class="group"${attr('open', !!(p.fee != null && p.fee !== '') || !!p.openFrom || !!p.bestNote)}>
+      <summary>Giá vé, giờ mở cửa</summary>
       <div class="form">
         ${field({ name: 'fee', label: 'Vé vào cửa', type: 'number', value: p.fee, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric', hint: 'Nhập 0 nếu miễn phí.' })}
         ${field({ name: 'closedDays', label: 'Ngày nghỉ', value: p.closedDays, placeholder: 'thứ hai' })}
         ${field({ name: 'openFrom', label: 'Mở cửa từ', type: 'time', value: p.openFrom })}
         ${field({ name: 'openTo', label: 'Đóng cửa lúc', type: 'time', value: p.openTo, hint: 'Lịch trình chuyến đi cảnh báo nếu tới muộn hơn.' })}
-        <fieldset class="full"><legend class="label">Nơi này đẹp vào mùa</legend>
-          <div class="chips">${THEMES.map((t) => html`<label class="chip"><input type="checkbox" name="season_${t.id}" data-kind="bool"${attr('checked', (p.seasons || []).includes(t.id))}><span>${t.vi}</span></label>`)}</div>
-        </fieldset>
-        ${field({ name: 'bestFrom', label: 'Đẹp nhất từ (ngày/tháng)', value: showDayMonth(p.bestFrom), placeholder: '20/11' })}
-        ${field({ name: 'bestTo', label: 'Đến (ngày/tháng)', value: showDayMonth(p.bestTo), placeholder: '5/12' })}
-        ${field({ name: 'bestNote', label: 'Đẹp vì gì', value: p.bestNote, full: true, placeholder: 'Lá đỏ thắp đèn buổi tối' })}
+        ${field({ name: 'bestNote', label: 'Đẹp vì gì', value: p.bestNote, full: true, placeholder: 'Lá đỏ thắp đèn cuối tháng 11' })}
       </div>
     </details>
     <details class="group" data-faith${attr('open', isFaith(p.category))}>
@@ -186,8 +179,7 @@ export function openPlaceForm(place = null, preset = {}) {
           wish: isNew ? v.status === 'wish' : !!v.wish,
           rating: v.rating || null, tags: v.tags, notes: v.notes, url: v.url, stayMin: v.stayMin || null,
           fee: v.fee, closedDays: v.closedDays, openFrom: v.openFrom, openTo: v.openTo,
-          seasons: THEMES.filter((t) => v[`season_${t.id}`]).map((t) => t.id),
-          bestFrom: parseDayMonth(v.bestFrom), bestTo: parseDayMonth(v.bestTo) || parseDayMonth(v.bestFrom), bestNote: v.bestNote,
+          bestNote: v.bestNote,
           sect: v.sect, deity: v.deity, benefits: v.benefits,
           goshuin: { avail: v.g_avail, direct: v.g_direct, open: v.g_open, close: v.g_close, fee: v.g_fee, closedDays: v.g_closed, cashOnly: !!v.g_cash },
         };

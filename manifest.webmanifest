@@ -1,7 +1,7 @@
 {
   "name": "Tabichō — Sổ tay du lịch Nhật Bản",
   "short_name": "Tabichō",
-  "description": "Ghi lại những nơi đã đi ở Nhật Bản, chuyến đi, goshuin và các tuyến hành hương. Dữ liệu lưu trên máy của bạn.",
+  "description": "Ghi lại nơi đã đến ở Nhật kèm ảnh và goshuin, lên tour bằng AI, tìm đường đi rẻ nhất, viết nhật ký và tổng kết. Dữ liệu lưu trên máy của bạn.",
   "lang": "vi",
   "start_url": "./",
   "scope": "./",

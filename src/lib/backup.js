@@ -2,12 +2,12 @@
 // Phần ở đây thuần tính toán (dựng và kiểm tra data.json) để kiểm thử được bằng Node.
 
 export const BACKUP_APP = 'tabicho';
-export const BACKUP_SCHEMA = 2; // 2: thêm foods, events, rides, stations, goals
+export const BACKUP_SCHEMA = 3; // 2: thêm foods, events, rides, stations, goals; 3: diaries
 
 export const BACKUP_STORES = [
   'places', 'visits', 'items', 'books', 'fortunes', 'charms', 'reminders',
   'trips', 'expenses', 'plans', 'routes', 'progress', 'kinds',
-  'foods', 'events', 'rides', 'stations', 'goals',
+  'foods', 'events', 'rides', 'stations', 'goals', 'diaries',
 ];
 
 /** Những khoá meta KHÔNG đưa vào bản sao lưu (bí mật hoặc chỉ có nghĩa trên máy này). */
@@ -66,7 +66,7 @@ export const photoPath = (id, thumb = false) => `photos/${id}${thumb ? '.thumb' 
 /** Mọi id ảnh được các bản ghi tham chiếu tới. */
 export function referencedPhotos(stores) {
   const ids = new Set();
-  for (const s of ['visits', 'items', 'fortunes', 'charms', 'foods']) {
+  for (const s of ['visits', 'items', 'fortunes', 'charms', 'foods', 'diaries']) {
     for (const r of stores[s] || []) for (const id of r.photoIds || []) if (typeof id === 'string') ids.add(id);
   }
   for (const b of stores.books || []) if (typeof b.coverPhotoId === 'string') ids.add(b.coverPhotoId);

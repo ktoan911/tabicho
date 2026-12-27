@@ -1,9 +1,9 @@
-// Dữ liệu: sao lưu, khôi phục, xuất CSV, sách ảnh in/PDF, dữ liệu mẫu, xoá toàn bộ.
+// Dữ liệu: sao lưu, khôi phục, xuất CSV, dữ liệu mẫu, xoá toàn bộ.
 
-import { html, raw, icon, $$ } from '../dom.js';
+import { html, icon } from '../dom.js';
 import { category, byId, WRITTEN, LIMITED_TYPES, FORTUNES, CHARM_TYPES, EXPENSE_TYPES } from '../models.js';
 import { pref } from '../data/prefectures.js';
-import { today, fmtDate, yearOf, diffDays, localDay } from '../lib/dates.js';
+import { today, fmtDate, diffDays, localDay } from '../lib/dates.js';
 import { createZip, readZip } from '../lib/zip.js';
 import { toCSV } from '../lib/csv.js';
 import { foodKind } from '../lib/food.js';
@@ -11,14 +11,11 @@ import { PASS_TYPES } from '../lib/rail.js';
 import { ENTRY_TYPES, sortEntries } from '../lib/timeline.js';
 import { buildBackup, parseBackup, photoPath, referencedPhotos } from '../lib/backup.js';
 import { buildIndex } from '../lib/stats.js';
-import { allRoutes } from '../lib/routes.js';
 import { storageEstimate, requestPersist } from '../db.js';
 import * as store from '../store.js';
-import { busy, toast, confirmDialog, chooseDialog, saveFile, emptyState, photoImg, rerender, reportError } from './core.js';
-import { loadDemo as loadDemoData, removeDemo, hasDemo } from './demo.js';
+import { busy, toast, confirmDialog, chooseDialog, saveFile, rerender, reportError } from './core.js';
+import { loadDemo, removeDemo, hasDemo } from './demo.js';
 import { kindOf } from './items.js';
-
-export const loadDemo = loadDemoData;
 
 const stamp = () => today().replace(/-/g, '');
 const mb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(0.1, n / 1e6).toFixed(1)} MB`);
@@ -84,7 +81,6 @@ function csvFiles() {
   const idx = buildIndex(db);
   const placeName = (id) => db.places.find((p) => p.id === id)?.name || '';
   const prefName = (code) => pref(code)?.romaji || '';
-  const routes = allRoutes(db.routes);
   return [
     { name: 'dia-diem.csv', data: toCSV(db.places, [
       { label: 'Tên', key: 'name' }, { label: 'Cách đọc', key: 'reading' }, { label: 'Tên hay gọi', key: 'alias' },
@@ -112,9 +108,9 @@ function csvFiles() {
       { label: 'Ngày', key: 'date' }, { label: 'Chuyến đi', get: (e) => db.trips.find((t) => t.id === e.tripId)?.name || '' },
       { label: 'Nhóm', get: (e) => byId(EXPENSE_TYPES, e.type)?.vi || '' }, { label: 'Số tiền (yên)', key: 'amount' }, { label: 'Nội dung', key: 'note' },
     ]) },
+    { name: 'nhat-ky.csv', data: toCSV((db.diaries || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), [{ label: 'Ngày', key: 'date' }, { label: 'Tiêu đề', key: 'title' }, { label: 'Nội dung', key: 'text' }]) },
     { name: 'hanh-huong.csv', data: toCSV(db.progress.slice().sort((a, b) => a.routeId.localeCompare(b.routeId) || a.no - b.no), [
-      { label: 'Tuyến', get: (p) => routes.find((r) => r.id === p.routeId)?.name || p.routeId }, { label: 'Số', key: 'no' },
-      { label: 'Điểm', get: (p) => routes.find((r) => r.id === p.routeId)?.stations.find((s) => s.no === p.no)?.name || '' }, { label: 'Ngày', key: 'date' },
+      { label: 'Tuyến', key: 'routeId' }, { label: 'Số', key: 'no' }, { label: 'Điểm', get: (p) => placeName(p.placeId) }, { label: 'Ngày', key: 'date' },
     ]) },
     { name: 'mon-an.csv', data: toCSV((db.foods || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), [
       { label: 'Ngày', key: 'date' }, { label: 'Món', key: 'name' }, { label: 'Loại', get: (f) => foodKind(f.kind).vi }, { label: 'Tỉnh', get: (f) => prefName(f.pref) },
@@ -148,11 +144,11 @@ export async function view() {
 
   return {
     title: 'Dữ liệu',
-    tab: 'more',
-    back: '#/more',
+    tab: 'home',
+    back: '#/settings',
     body: html`<div class="stack-lg">
       <div class="plate pad stack">
-        <p>Trên máy này có <strong>${counts.places}</strong> địa điểm, <strong>${counts.visits}</strong> lượt ghé, <strong>${counts.items}</strong> vật sưu tầm và <strong>${counts.photos}</strong> ảnh${est.usage ? html`, chiếm khoảng ${mb(est.usage)}` : ''}.</p>
+        <p>Trên máy này có <strong>${counts.places}</strong> địa điểm, <strong>${counts.visits}</strong> lượt ghé, <strong>${counts.items}</strong> goshuin và <strong>${counts.photos}</strong> ảnh${est.usage ? html`, chiếm khoảng ${mb(est.usage)}` : ''}.</p>
         <p class="lede small">Dữ liệu chỉ nằm trong trình duyệt của máy này. Xoá dữ liệu trình duyệt, gỡ app hoặc đổi máy là mất, nên hãy sao lưu thường xuyên.
           ${est.persisted ? 'Trình duyệt đã cam kết giữ dữ liệu lâu dài.' : html`<button type="button" class="linklike" data-act="persist">Xin trình duyệt giữ dữ liệu lâu dài</button>`}</p>
       </div>
@@ -170,7 +166,6 @@ export async function view() {
         <div class="section-head"><h2>Xuất ra ngoài</h2></div>
         <div class="btn-row">
           <button type="button" class="btn grow" data-act="csv">${icon('list', 18)}<span>Xuất CSV (mở bằng Excel)</span></button>
-          <a class="btn grow" href="#/print/goshuin">${icon('print', 18)}<span>Sách ảnh goshuin (in hoặc PDF)</span></a>
         </div>
       </section>
 
@@ -214,7 +209,7 @@ export async function view() {
         toast(`Đã xuất ${files.length} tệp CSV trong một tệp .zip.`);
       }),
       'demo-load': (el) => busy(el, async () => {
-        await loadDemoData();
+        await loadDemo();
         toast('Đã nạp dữ liệu mẫu.');
       }),
       'demo-remove': (el) => busy(el, async () => {
@@ -227,68 +222,6 @@ export async function view() {
         await store.clearAll();
         toast('Đã xoá toàn bộ dữ liệu.');
         location.hash = '#/home';
-      },
-    },
-  };
-}
-
-// ---------- Sách ảnh goshuin (in hoặc lưu PDF) ----------
-
-const pb = { year: '', book: '' };
-
-export function printView() {
-  const all = store.all('items').filter((it) => it.kind === 'goshuin').sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-  const years = [...new Set(all.map((it) => yearOf(it.date)).filter(Boolean))].sort((a, b) => b - a);
-  const books = store.all('books');
-  const list = all.filter((it) => (!pb.year || yearOf(it.date) === Number(pb.year)) && (!pb.book || it.bookId === pb.book))
-    .sort((a, b) => (pb.book ? (a.page || 1e9) - (b.page || 1e9) : 0) || (a.date || '').localeCompare(b.date || ''));
-  const title = pb.book ? books.find((b) => b.id === pb.book)?.name || 'Goshuin' : pb.year ? `Goshuin năm ${pb.year}` : 'Bộ sưu tập goshuin';
-  const range = list.length ? `${fmtDate(list[0].date)} – ${fmtDate(list.at(-1).date)}` : '';
-
-  return {
-    title: 'Sách ảnh goshuin',
-    tab: 'temple',
-    back: '#/temple/goshuin',
-    body: !all.length ? emptyState('Chưa có goshuin nào để làm sách', 'Thêm goshuin kèm ảnh rồi quay lại đây.') : html`<div class="stack-lg pb-screen">
-      <div class="plate pad stack no-print">
-        <p>Chọn những gì đưa vào sách, rồi bấm in. Trong hộp thoại in, chọn “Lưu thành PDF” để có tệp PDF.</p>
-        <div class="filters">
-          <select aria-label="Năm" data-change="year"><option value="">Mọi năm</option>${years.map((y) => html`<option value="${y}"${pb.year === String(y) ? raw(' selected') : ''}>${y}</option>`)}</select>
-          <select aria-label="Sổ" data-change="book"><option value="">Mọi sổ</option>${books.map((b) => html`<option value="${b.id}"${pb.book === b.id ? raw(' selected') : ''}>${b.name}</option>`)}</select>
-        </div>
-        <button type="button" class="btn btn-primary" data-act="print"${list.length ? '' : raw(' disabled')}>${icon('print', 18)}<span>In hoặc lưu PDF (${list.length} goshuin)</span></button>
-      </div>
-      <div class="pb-cover"><h1>御朱印帳</h1><p>${title}</p><p class="muted">${range}${list.length ? `, ${list.length} goshuin` : ''}</p></div>
-      <div class="pb-grid">${list.map((it) => {
-        const place = store.get('places', it.placeId);
-        return html`<figure class="pb-item">
-          ${it.photoIds?.[0] ? html`<div class="photo">${photoImg(it.photoIds[0], 'full', '')}</div>` : html`<div class="photo missing" style="aspect-ratio:3/4"></div>`}
-          <h3>${place?.name || it.placeName || 'Goshuin'}</h3>
-          <p>${[fmtDate(it.date), pref(place?.pref)?.romaji, it.title].filter(Boolean).join(' / ')}</p>
-        </figure>`;
-      })}</div>
-    </div>`,
-    actions: {
-      year: (el) => {
-        pb.year = el.value;
-        rerender();
-      },
-      book: (el) => {
-        pb.book = el.value;
-        rerender();
-      },
-      print: async (el) => {
-        await busy(el, async () => {
-          // Chờ mọi ảnh tải xong rồi mới mở hộp thoại in.
-          const imgs = $$('.pb-grid img', document);
-          imgs.forEach((img) => { img.loading = 'eager'; });
-          await Promise.all(imgs.map((img) => (img.complete && img.naturalWidth ? null : new Promise((res) => {
-            img.addEventListener('load', res, { once: true });
-            img.addEventListener('error', res, { once: true });
-            setTimeout(res, 8000);
-          }))));
-        });
-        window.print();
       },
     },
   };

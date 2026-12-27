@@ -2,14 +2,14 @@
 
 import { html, raw, icon, $, joinText } from '../dom.js';
 import { category, CATEGORIES } from '../models.js';
-import { prefShortJa, pref, PREFS } from '../data/prefectures.js';
+import { prefShortJa, PREFS } from '../data/prefectures.js';
 import { matches } from '../lib/text.js';
 import { fmtDate } from '../lib/dates.js';
 import { hasPos, validLatLng, inJapan } from '../lib/geo.js';
 import { importImage } from '../lib/image.js';
 import { searchPlaces, reverseGeocode } from '../lib/geocode.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, photoImg, hydratePhotos, reportError, stars, busy, currentPosition, field } from './core.js';
+import { openSheet, closeSheet, photoImg, hydratePhotos, reportError, stars, busy, currentPosition } from './core.js';
 import { createMap, placeIcon } from './map.js';
 
 /** Huy hiệu tròn có chữ kanji của loại địa điểm; viền đứt = còn trong danh sách muốn đi. */
@@ -324,12 +324,5 @@ export function pickLocation(init = {}) {
 /** Dòng tóm tắt toạ độ cho form. */
 export function posText(p) {
   return hasPos(p) ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : 'Chưa đặt';
-}
-
-export const prefName = (code) => (pref(code) ? `${pref(code).romaji} (${pref(code).ja})` : '');
-
-/** Ô chọn năm cho các bộ lọc. */
-export function yearSelect(name, years, value, allLabel = 'Mọi năm') {
-  return field({ name, label: 'Năm', type: 'select', value: value ?? '', options: [['', allLabel], ...years.map((y) => [y, String(y)])] });
 }
 

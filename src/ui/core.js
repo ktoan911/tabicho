@@ -18,6 +18,11 @@ let rerenderImpl = () => {};
 export const setRerender = (fn) => { rerenderImpl = fn; };
 export const rerender = () => rerenderImpl();
 
+/** Đưa kết quả vừa có vào tầm nhìn, sau khi màn hình đã vẽ lại. */
+export function scrollAfterRender(selector) {
+  setTimeout(() => document.querySelector(selector)?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 120);
+}
+
 export function reportError(err) {
   console.error(err);
   toast(err?.message || 'Đã có lỗi xảy ra.', { kind: 'error' });
@@ -156,8 +161,6 @@ async function requestCloseSheet() {
 }
 
 export const sheetOpen = () => sheets.length > 0;
-export const topSheet = () => sheets[sheets.length - 1]?.el || null;
-
 /** Hộp xác nhận. Trả về true nếu người dùng đồng ý. */
 export function confirmDialog(message, { ok = 'Đồng ý', cancel = 'Huỷ', danger = false } = {}) {
   return openSheet({

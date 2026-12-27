@@ -76,12 +76,6 @@ export function pref(code) {
   return BY_CODE.get(Number(code)) || null;
 }
 
-/** "Kyoto (京都府)" — dùng trong danh sách chọn và nhãn. */
-export function prefLabel(code) {
-  const p = pref(code);
-  return p ? `${p.romaji} (${p.ja})` : '';
-}
-
 /** Tên ngắn không kèm 県/府/都: "京都", "北海道". */
 export function prefShortJa(code) {
   const p = pref(code);

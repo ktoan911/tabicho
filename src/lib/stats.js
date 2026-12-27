@@ -2,9 +2,18 @@
 //
 // snapshot = { places, visits, items, books, fortunes, charms, trips, expenses, progress, meta }
 
-import { yearOf, monthOf, monthDay } from './dates.js';
-import { pref, PREFS } from '../data/prefectures.js';
-import { category, CATEGORIES, EXPENSE_TYPES } from '../models.js';
+import { yearOf } from './dates.js';
+import { pref } from '../data/prefectures.js';
+import { spendEntries } from './money.js';
+import { EXPENSE_TYPES } from '../models.js';
+
+/** Nơi đã ghé từ hai lần trở lên trong một khoảng ("" là mọi lúc), nhiều nhất trước. */
+export function repeatedPlaces(db, prefix = '') {
+  return [...buildIndex(db).visitsByPlace.entries()].map(([id, visits]) => {
+    const count = visits.filter((v) => (v.date || '').startsWith(prefix)).length;
+    return { place: db.places.find((p) => p.id === id), count, all: visits.length, last: visits[visits.length - 1].date };
+  }).filter((x) => x.count > 1).sort((a, b) => b.count - a.count || a.place.name.localeCompare(b.place.name, 'ja'));
+}
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const inYear = (date, year) => !year || yearOf(date) === year;
@@ -69,37 +78,6 @@ export function totals(db, year = null) {
   };
 }
 
-/** Chuỗi theo năm: lượt ghé, địa điểm mới, goshuin, chi tiêu. */
-export function byYear(db) {
-  const idx = buildIndex(db);
-  const map = new Map();
-  const row = (y) => {
-    if (!map.has(y)) map.set(y, { year: y, visits: 0, newPlaces: 0, goshuin: 0, spend: 0 });
-    return map.get(y);
-  };
-  for (const v of db.visits) if (v.date && idx.placeById.has(v.placeId)) row(yearOf(v.date)).visits++;
-  for (const p of db.places) {
-    const first = idx.firstVisit(p.id);
-    if (first) row(yearOf(first)).newPlaces++;
-  }
-  for (const it of db.items) if (it.date && it.kind === 'goshuin') row(yearOf(it.date)).goshuin++;
-  for (const y of map.keys()) row(y).spend = spend(db, y).total;
-  const years = [...map.keys()].sort((a, b) => a - b);
-  if (!years.length) return [];
-  const out = [];
-  for (let y = years[0]; y <= years[years.length - 1]; y++) out.push(map.get(y) || { year: y, visits: 0, newPlaces: 0, goshuin: 0, spend: 0 });
-  return out;
-}
-
-/** 12 tháng của một năm. */
-export function byMonth(db, year) {
-  const idx = buildIndex(db);
-  const rows = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, visits: 0, goshuin: 0 }));
-  for (const v of db.visits) if (v.date && yearOf(v.date) === year && idx.placeById.has(v.placeId)) rows[monthOf(v.date) - 1].visits++;
-  for (const it of db.items) if (it.date && yearOf(it.date) === year && it.kind === 'goshuin') rows[monthOf(it.date) - 1].goshuin++;
-  return rows;
-}
-
 /** Theo tỉnh: số địa điểm đã đến, lượt ghé, goshuin. Trả về Map(mã tỉnh → {...}). */
 export function byPrefecture(db, year = null) {
   const idx = buildIndex(db);
@@ -143,39 +121,6 @@ export function visitedPrefs(db) {
   return set;
 }
 
-/** Theo loại địa điểm (số địa điểm đã đến). */
-export function byCategory(db, year = null) {
-  const idx = buildIndex(db);
-  const counts = new Map(CATEGORIES.map((c) => [c.id, 0]));
-  for (const p of db.places) {
-    const visits = (idx.visitsByPlace.get(p.id) || []).filter((v) => inYear(v.date, year));
-    if (visits.length) counts.set(category(p.category).id, counts.get(category(p.category).id) + 1);
-  }
-  return CATEGORIES.map((c) => ({ id: c.id, label: c.vi, glyph: c.glyph, value: counts.get(c.id) })).filter((r) => r.value > 0)
-    .sort((a, b) => b.value - a.value);
-}
-
-/** Tỉ lệ chùa / đền: theo địa điểm đã đến và theo goshuin. */
-export function faithSplit(db, year = null) {
-  const idx = buildIndex(db);
-  const out = { templePlaces: 0, shrinePlaces: 0, templeGoshuin: 0, shrineGoshuin: 0, otherGoshuin: 0 };
-  for (const p of db.places) {
-    if (p.category !== 'temple' && p.category !== 'shrine') continue;
-    const visits = (idx.visitsByPlace.get(p.id) || []).filter((v) => inYear(v.date, year));
-    if (!visits.length) continue;
-    if (p.category === 'temple') out.templePlaces++;
-    else out.shrinePlaces++;
-  }
-  for (const it of db.items) {
-    if (it.kind !== 'goshuin' || !inYear(it.date, year)) continue;
-    const cat = it.placeId ? idx.placeById.get(it.placeId)?.category : null;
-    if (cat === 'temple') out.templeGoshuin++;
-    else if (cat === 'shrine') out.shrineGoshuin++;
-    else out.otherGoshuin++;
-  }
-  return out;
-}
-
 /** Chi tiêu theo nhóm. */
 export function spend(db, year = null) {
   const rows = [
@@ -201,110 +146,69 @@ export function spend(db, year = null) {
   return { rows: nonZero, total: rows.reduce((n, r) => n + r.value, 0) };
 }
 
-/** "Ngày này năm xưa": lượt ghé và vật sưu tầm cùng ngày-tháng ở các năm trước. */
-export function onThisDay(db, date) {
+/**
+ * Tổng kết một năm ("2026") hoặc một tháng ("2026-12").
+ */
+export function periodReview(db, period) {
   const idx = buildIndex(db);
-  const md = monthDay(date);
-  const thisYear = yearOf(date);
-  const byYearMap = new Map();
-  const row = (y) => {
-    if (!byYearMap.has(y)) byYearMap.set(y, { year: y, yearsAgo: thisYear - y, visits: [], items: [] });
-    return byYearMap.get(y);
-  };
-  for (const v of db.visits) {
-    if (v.date && monthDay(v.date) === md && yearOf(v.date) < thisYear && idx.placeById.has(v.placeId)) {
-      row(yearOf(v.date)).visits.push({ visit: v, place: idx.placeById.get(v.placeId) });
-    }
-  }
-  for (const it of db.items) {
-    if (it.date && monthDay(it.date) === md && yearOf(it.date) < thisYear) row(yearOf(it.date)).items.push(it);
-  }
-  return [...byYearMap.values()].sort((a, b) => b.year - a.year);
-}
-
-/** Dữ liệu cho màn "Tổng kết năm". */
-export function yearReview(db, year) {
-  const idx = buildIndex(db);
-  const visits = db.visits.filter((v) => v.date && yearOf(v.date) === year && idx.placeById.has(v.placeId))
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  const items = db.items.filter((it) => it.date && yearOf(it.date) === year).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const goshuin = items.filter((it) => it.kind === 'goshuin');
-
-  const placeCounts = new Map();
-  for (const v of visits) placeCounts.set(v.placeId, (placeCounts.get(v.placeId) || 0) + 1);
-  const newPlaces = db.places.filter((p) => {
-    const first = idx.firstVisit(p.id);
-    return first && yearOf(first) === year;
-  });
-
-  // Tỉnh lần đầu đặt chân trong năm này
+  const inside = (d) => !!d && d.startsWith(period);
+  const monthly = period.length > 4;
+  const visits = db.visits.filter((v) => inside(v.date) && idx.placeById.has(v.placeId)).sort((a, b) => a.date.localeCompare(b.date));
+  const placeIds = [...new Set(visits.map((v) => v.placeId))];
+  const goshuin = db.items.filter((it) => it.kind === 'goshuin' && inside(it.date)).sort((a, b) => a.date.localeCompare(b.date));
   const firstByPref = new Map();
   for (const p of db.places) {
     const first = idx.firstVisit(p.id);
-    if (!first || !p.pref || !pref(p.pref)) continue;
-    if (!firstByPref.has(p.pref) || first < firstByPref.get(p.pref)) firstByPref.set(p.pref, first);
+    if (first && pref(p.pref) && (!firstByPref.has(p.pref) || first < firstByPref.get(p.pref))) firstByPref.set(p.pref, first);
   }
-  const prefsThisYear = new Set();
-  for (const id of placeCounts.keys()) {
-    const p = idx.placeById.get(id);
-    if (p.pref && pref(p.pref)) prefsThisYear.add(p.pref);
-  }
-  const newPrefs = [...firstByPref.entries()].filter(([, d]) => yearOf(d) === year).map(([code]) => code)
-    .sort((a, b) => a - b);
-
-  const months = byMonth(db, year);
-  const busiest = months.reduce((best, m) => (m.visits > (best?.visits || 0) ? m : best), null);
-
-  const companions = new Map();
-  for (const v of visits) {
-    for (const name of String(v.companions || '').split(/[,，、]/).map((s) => s.trim()).filter(Boolean)) {
-      companions.set(name, (companions.get(name) || 0) + 1);
-    }
-  }
-
-  const topPlaces = [...placeCounts.entries()].map(([id, count]) => ({ place: idx.placeById.get(id), count }))
-    .sort((a, b) => b.count - a.count || (b.place.rating || 0) - (a.place.rating || 0)).slice(0, 5);
-  const bestRated = [...placeCounts.keys()].map((id) => idx.placeById.get(id)).filter((p) => p.rating >= 4)
-    .sort((a, b) => b.rating - a.rating).slice(0, 5);
-
-  const days = new Set(visits.map((v) => v.date));
+  const slots = monthly ? new Date(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0).getDate() : 12;
+  const chart = Array.from({ length: slots }, (_, i) => {
+    const key = `${period}-${String(i + 1).padStart(2, '0')}`;
+    return { key, no: i + 1, visits: visits.filter((v) => v.date.startsWith(key)).length };
+  });
+  const foods = (db.foods || []).filter((f) => !f.wish && inside(f.date));
+  const score = (f) => (f.best ? 10 : 0) + (Number(f.taste) || 0);
   return {
-    year,
+    period,
+    label: monthly ? `tháng ${Number(period.slice(5, 7))}/${period.slice(0, 4)}` : `năm ${period}`,
     visits: visits.length,
-    places: placeCounts.size,
-    days: days.size,
-    newPlaces: newPlaces.length,
-    prefs: prefsThisYear.size,
-    newPrefs,
+    visitList: visits.map((visit) => ({ visit, place: idx.placeById.get(visit.placeId) })),
+    places: placeIds.length,
+    days: new Set(visits.map((v) => v.date)).size,
+    newPlaces: placeIds.filter((id) => inside(idx.firstVisit(id))).map((id) => idx.placeById.get(id)),
+    prefs: [...new Set(placeIds.map((id) => idx.placeById.get(id).pref).filter((c) => pref(c)))],
+    newPrefs: [...firstByPref.entries()].filter(([, d]) => inside(d)).map(([code]) => code).sort((a, b) => a - b),
     goshuin: goshuin.length,
     goshuinItems: goshuin,
-    otherItems: items.length - goshuin.length,
-    limited: goshuin.filter((g) => g.limited).length,
-    busiestMonth: busiest && busiest.visits ? busiest : null,
-    months,
-    companions: [...companions.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 5),
-    topPlaces,
-    bestRated,
-    firstVisit: visits[0] ? { visit: visits[0], place: idx.placeById.get(visits[0].placeId) } : null,
-    lastVisit: visits.length ? { visit: visits[visits.length - 1], place: idx.placeById.get(visits[visits.length - 1].placeId) } : null,
-    faith: faithSplit(db, year),
-    categories: byCategory(db, year),
-    spend: spend(db, year),
-    trips: (db.trips || []).filter((t) => t.startDate && yearOf(t.startDate) === year),
-    fortunes: (db.fortunes || []).filter((f) => f.date && yearOf(f.date) === year),
-    allPrefCount: PREFS.length,
+    repeated: repeatedPlaces(db, period).filter((x) => x.count > 1),
+    bestRated: placeIds.map((id) => idx.placeById.get(id)).filter((p) => p.rating >= 4).sort((a, b) => b.rating - a.rating).slice(0, 5),
+    foods: foods.length,
+    bestFoods: foods.filter((f) => score(f) >= 4).sort((a, b) => score(b) - score(a)).slice(0, 5),
+    diaries: (db.diaries || []).filter((d) => inside(d.date)),
+    trips: (db.trips || []).filter((t) => (t.startDate || '').slice(0, period.length) <= period && (t.endDate || t.startDate || '').slice(0, period.length) >= period),
+    spend: spendEntries(db).filter((e) => inside(e.date)).reduce((n, e) => n + e.amount, 0),
+    chart,
   };
 }
 
-/** Thống kê theo vùng: đã đến bao nhiêu tỉnh trong mỗi vùng. */
-export function regionCoverage(db) {
-  const done = visitedPrefs(db);
+/** Chuỗi theo năm: lượt ghé, địa điểm mới, goshuin, chi tiêu. */
+export function byYear(db) {
+  const idx = buildIndex(db);
   const map = new Map();
-  for (const p of PREFS) {
-    if (!map.has(p.region)) map.set(p.region, { region: p.region, total: 0, done: 0 });
-    const r = map.get(p.region);
-    r.total++;
-    if (done.has(p.code)) r.done++;
+  const row = (y) => {
+    if (!map.has(y)) map.set(y, { year: y, visits: 0, newPlaces: 0, goshuin: 0, spend: 0 });
+    return map.get(y);
+  };
+  for (const v of db.visits) if (v.date && idx.placeById.has(v.placeId)) row(yearOf(v.date)).visits++;
+  for (const p of db.places) {
+    const first = idx.firstVisit(p.id);
+    if (first) row(yearOf(first)).newPlaces++;
   }
-  return [...map.values()];
+  for (const it of db.items) if (it.date && it.kind === 'goshuin') row(yearOf(it.date)).goshuin++;
+  for (const y of map.keys()) row(y).spend = spend(db, y).total;
+  const years = [...map.keys()].sort((a, b) => a - b);
+  if (!years.length) return [];
+  const out = [];
+  for (let y = years[0]; y <= years[years.length - 1]; y++) out.push(map.get(y) || { year: y, visits: 0, newPlaces: 0, goshuin: 0, spend: 0 });
+  return out;
 }

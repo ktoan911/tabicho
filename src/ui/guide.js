@@ -56,15 +56,16 @@ export function view() {
   const off = store.getMeta('guideOff', false);
   return {
     title: 'Hướng dẫn',
-    tab: 'more',
-    back: '#/more',
+    tab: 'home',
+    back: '#/settings',
     body: html`<div class="stack-lg">
       <section class="plate pad stack guide">
-        <h2 class="guide-h">Bắt đầu với ba việc</h2>
+        <h2 class="guide-h">Bắt đầu với bốn việc</h2>
         <ol class="guide-steps">
-          <li><strong>Ghi một nơi đã đến.</strong> Ở mục Địa điểm, bấm nút “Địa điểm” rồi nhập tên.</li>
+          <li><strong>Ghi một nơi đã đến.</strong> Ở mục Đã đến, bấm nút “Địa điểm” rồi nhập tên, hoặc ra lệnh cho trợ lý.</li>
           <li><strong>Thêm goshuin hoặc ảnh</strong> cho nơi đó, nếu có.</li>
-          <li><strong>Sao lưu.</strong> Vào Khác, Dữ liệu, bấm “Tạo bản sao lưu”. Dữ liệu chỉ nằm trên máy này.</li>
+          <li><strong>Bật AI.</strong> Vào Cài đặt, nhập key DeepInfra, và key Gemini nếu muốn tìm Google.</li>
+          <li><strong>Sao lưu.</strong> Vào Cài đặt, Dữ liệu, bấm “Tạo bản sao lưu”. Dữ liệu chỉ nằm trên máy này.</li>
         </ol>
         <p class="lede">Dùng quen rồi hãy thử các mục khác. Không mục nào bắt buộc.</p>
       </section>

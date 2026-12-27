@@ -52,20 +52,12 @@ export function diffDays(a, b) {
 
 export const yearOf = (s) => (s ? Number(s.slice(0, 4)) : null);
 export const monthOf = (s) => (s ? Number(s.slice(5, 7)) : null);
-export const monthDay = (s) => (s ? s.slice(5) : '');
 
 /** 26/12/2026 */
 export function fmtDate(s) {
   if (!s) return '';
   const [y, m, d] = s.split('-');
   return `${d}/${m}/${y}`;
-}
-
-/** 26/12 */
-export function fmtDayMonth(s) {
-  if (!s) return '';
-  const [, m, d] = s.split('-');
-  return `${d}/${m}`;
 }
 
 const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
@@ -113,15 +105,6 @@ export function fmtDuration(min) {
   const r = m % 60;
   if (!h) return `${r} phút`;
   return r ? `${h} giờ ${r} phút` : `${h} giờ`;
-}
-
-/** Mùa theo tháng ở Nhật: 3–5 xuân, 6–8 hè, 9–11 thu, 12–2 đông. */
-export function seasonOf(s) {
-  const m = monthOf(s);
-  if (m >= 3 && m <= 5) return 'spring';
-  if (m >= 6 && m <= 8) return 'summer';
-  if (m >= 9 && m <= 11) return 'autumn';
-  return 'winter';
 }
 
 // ---- Ngày viết kiểu Nhật trên goshuin: 令和八年十二月二十六日, 令和8年12月26日, R8.12.26 ----

@@ -1,10 +1,9 @@
-// Vật sưu tầm: goshuin (trong mục Chùa đền) và các loại dấu, thẻ khác.
+// Goshuin (và các loại dấu khác đã lưu): xem, thêm bằng ảnh, album.
 
 import { html, raw, icon, $, joinText, attr } from '../dom.js';
 import { KINDS, WRITTEN, LIMITED_TYPES, byId } from '../models.js';
 import { today, isYmd, fmtDate, yearOf } from '../lib/dates.js';
 import { matches, fmtYen } from '../lib/text.js';
-import { nextFreePage, pageConflict } from '../lib/collection.js';
 import { goshuinPrompt, goshuinResult } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, photoImg, viewPhoto, emptyState, rerender, hydratePhotos } from './core.js';
@@ -43,7 +42,7 @@ export function openItem(id) {
     ['Phí', it.fee ? fmtYen(it.fee) : ''],
     ['Cách viết', byId(WRITTEN, it.written) ? `${byId(WRITTEN, it.written).vi} (${byId(WRITTEN, it.written).ja})` : ''],
     ['Bản giới hạn', it.limited ? (byId(LIMITED_TYPES, it.limitedType) ? `${byId(LIMITED_TYPES, it.limitedType).vi} (${byId(LIMITED_TYPES, it.limitedType).ja})` : 'Có') : ''],
-    ['Sổ', book ? html`<a href="#/temple/books/${book.id}" data-act="go">${book.name}</a>${it.page ? `, trang ${it.page}${it.spread ? `–${it.page + 1}` : ''}` : ''}` : ''],
+    ['Sổ', book ? html`${book.name}${it.page ? `, trang ${it.page}${it.spread ? `–${it.page + 1}` : ''}` : ''}` : ''],
     ['Khổ', it.spread ? 'Hai trang liền (見開き)' : ''],
     ['Ghi chú', it.notes],
   ].filter(([, v]) => v);
@@ -69,7 +68,7 @@ export function openItem(id) {
         openItemForm(it);
       },
       delete: async () => {
-        if (!(await confirmDialog('Xoá vật sưu tầm này cùng ảnh của nó?', { ok: 'Xoá', danger: true }))) return;
+        if (!(await confirmDialog('Xoá mục này cùng ảnh của nó?', { ok: 'Xoá', danger: true }))) return;
         await store.remove('items', it.id);
         closeSheet();
         toast('Đã xoá.');
@@ -81,19 +80,14 @@ export function openItem(id) {
 /**
  * Form thêm/sửa vật sưu tầm.
  * @param {object|null} item
- * @param {object} preset {kind, placeId, bookId, date}
+ * @param {object} preset {kind, placeId, date}
  */
 export function openItemForm(item = null, preset = {}) {
   const isNew = !item;
   const it = { kind: 'goshuin', date: today(), photoIds: [], ...preset, ...(item || {}) };
   const kinds = allKinds();
-  const books = store.all('books').filter((b) => !b.finished || b.id === it.bookId);
   const presetPlace = store.get('places', it.placeId);
   if (isNew && it.kind === 'goshuin' && it.fee == null && presetPlace?.goshuin?.fee) it.fee = presetPlace.goshuin.fee;
-  if (isNew && it.kind === 'goshuin' && !it.bookId) {
-    const active = store.all('books').filter((b) => !b.finished).sort((a, b) => (b.startedDate || '').localeCompare(a.startedDate || ''));
-    if (active.length === 1) it.bookId = active[0].id;
-  }
   let picker = null;
   let saved = false;
   let dateTouched = !isNew || !!preset.date;
@@ -101,7 +95,7 @@ export function openItemForm(item = null, preset = {}) {
   const goshuinOnly = (inner) => html`<div class="full form" data-goshuin${attr('hidden', it.kind !== 'goshuin')}>${inner}</div>`;
 
   return openSheet({
-    title: isNew ? (it.kind === 'goshuin' ? 'Thêm goshuin' : 'Thêm vật sưu tầm') : 'Sửa vật sưu tầm',
+    title: isNew ? (it.kind === 'goshuin' ? 'Thêm goshuin' : 'Thêm vật sưu tầm') : it.kind === 'goshuin' ? 'Sửa goshuin' : 'Sửa vật sưu tầm',
     tall: true,
     body: html`<form class="form" data-submit="save" novalidate>
       <div class="field full"><span class="label">Ảnh</span><div data-photos></div></div>
@@ -117,9 +111,6 @@ export function openItemForm(item = null, preset = {}) {
       ${goshuinOnly(html`
         ${field({ name: 'written', label: 'Cách viết', type: 'select', value: it.written || '', options: [['', 'Chưa rõ'], ...WRITTEN.map((w) => [w.id, `${w.vi} (${w.ja})`])] })}
         ${field({ name: 'limitedType', label: 'Loại giới hạn', type: 'select', value: it.limited ? it.limitedType || 'other' : '', options: [['', 'Bản thường'], ...LIMITED_TYPES.map((l) => [l.id, `${l.vi} (${l.ja})`])] })}
-        ${field({ name: 'bookId', label: 'Sổ goshuincho', type: 'select', value: it.bookId || '', options: [['', 'Không ở trong sổ'], ...books.map((b) => [b.id, b.name])] })}
-        ${field({ name: 'page', label: 'Trang số', type: 'number', value: it.page, min: 1, step: 1, inputmode: 'numeric', hint: 'Để trống nếu chưa muốn đánh số.' })}
-        ${field({ name: 'spread', label: 'Chiếm hai trang liền (見開き)', type: 'checkbox', value: it.spread, full: true })}
       `)}
       ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: it.notes, full: true, rows: 3 })}
       ${isNew ? field({ name: 'alsoVisit', label: 'Ghi luôn một lượt ghé nơi này vào ngày đó', type: 'checkbox', value: true, full: true, hint: 'Bỏ qua nếu ngày đó đã có lượt ghé.' }) : ''}
@@ -136,15 +127,6 @@ export function openItemForm(item = null, preset = {}) {
         $('[data-goshuin]', form).hidden = !isG;
         $('[data-ai-row]', form).hidden = !isG;
       });
-      const suggestPage = () => {
-        const book = store.get('books', form.elements.bookId.value);
-        if (book && !form.elements.page.value) {
-          const p = nextFreePage(book, store.all('items').filter((x) => x.id !== it.id), form.elements.spread.checked);
-          if (p) form.elements.page.value = p;
-        }
-      };
-      form.elements.bookId.addEventListener('change', suggestPage);
-      if (isNew) suggestPage();
       picker = createPhotoPicker($('[data-photos]', el), it.photoIds, {
         max: 4,
         onMeta: (meta) => {
@@ -208,25 +190,10 @@ export function openItemForm(item = null, preset = {}) {
           return;
         }
         const isG = f.kind === 'goshuin';
-        const page = isG && f.bookId && Number.isInteger(f.page) && f.page >= 1 ? f.page : null;
-        if (isG && f.bookId && f.page != null && page == null) {
-          formError(form, 'Số trang phải là số nguyên từ 1 trở lên.');
-          return;
-        }
-        if (page) {
-          const book = store.get('books', f.bookId);
-          if (book?.totalPages && page + (f.spread ? 1 : 0) > book.totalPages) {
-            formError(form, `Sổ “${book.name}” chỉ có ${book.totalPages} trang.`);
-            return;
-          }
-          const clash = book && pageConflict(book, store.all('items'), page, !!f.spread, it.id);
-          if (clash && !(await confirmDialog(`Trang ${page} của sổ này đã có goshuin của ${store.placeNameOf(clash) || 'nơi khác'}. Vẫn lưu?`, { ok: 'Vẫn lưu' }))) return;
-        }
         const record = {
           ...(item || {}),
           kind: f.kind, placeId: f.placeId || null, placeName: f.placeId ? '' : f.placeName, date: f.date, fee: f.fee, title: f.title, notes: f.notes,
           written: isG ? f.written : '', limited: isG && !!f.limitedType, limitedType: isG ? f.limitedType : '',
-          spread: isG && !!f.spread, bookId: isG ? f.bookId || null : null, page,
           photoIds: picker.ids(),
         };
         const out = await store.save('items', record);
@@ -243,128 +210,67 @@ export function openItemForm(item = null, preset = {}) {
   });
 }
 
-// ---------- Màn hình lưới sưu tập ----------
+// ---------- Album ----------
 
-const ui = { goshuin: { q: '', year: '', book: '', limited: false, faith: '' }, others: { q: '', year: '', kind: '' } };
+const ui = { q: '', year: '', faith: '', kind: '' };
 
-function grid(list) {
-  return html`<div class="photo-grid">${list.map((it) => itemTile(it))}</div>`;
-}
-
-function filterItems(scope) {
-  const s = ui[scope];
-  const year = s.year ? Number(s.year) : null;
+function filtered() {
   return store.all('items').filter((it) => {
-    if (scope === 'goshuin' ? it.kind !== 'goshuin' : it.kind === 'goshuin') return false;
-    if (scope === 'others' && s.kind && it.kind !== s.kind) return false;
-    if (year && yearOf(it.date) !== year) return false;
-    if (scope === 'goshuin') {
-      if (s.book === 'none' ? it.bookId : s.book && it.bookId !== s.book) return false;
-      if (s.limited && !it.limited) return false;
-      if (s.faith && store.get('places', it.placeId)?.category !== s.faith) return false;
-    }
+    if (ui.kind && it.kind !== ui.kind) return false;
+    if (ui.year && String(yearOf(it.date)) !== ui.year) return false;
     const place = store.get('places', it.placeId);
-    return matches(s.q, [place?.name, place?.reading, place?.alias, it.placeName, it.title, it.notes, kindOf(it.kind).name]);
+    if (ui.faith && place?.category !== ui.faith) return false;
+    return matches(ui.q, [place?.name, place?.reading, place?.alias, it.placeName, it.title, it.notes, kindOf(it.kind).name]);
   }).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
-function yearsOf(list) {
-  return [...new Set(list.map((it) => yearOf(it.date)).filter(Boolean))].sort((a, b) => b - a);
-}
-
-function result(scope) {
-  const list = filterItems(scope);
-  const total = store.all('items').filter((it) => (scope === 'goshuin' ? it.kind === 'goshuin' : it.kind !== 'goshuin')).length;
-  if (!total) {
-    return scope === 'goshuin'
-      ? emptyState('Chưa có goshuin nào', 'Chụp ảnh goshuin vừa nhận và thêm vào đây.', html`<button type="button" class="btn btn-primary" data-act="add">${icon('plus', 18)}<span>Thêm goshuin</span></button>`)
-      : emptyState('Chưa có vật sưu tầm nào', 'Gojōin, dấu 100 lâu đài, tetsuin, dấu nhà ga, manhole card, dam card… đều lưu được ở đây.', html`<button type="button" class="btn btn-primary" data-act="add">${icon('plus', 18)}<span>Thêm vật sưu tầm</span></button>`);
+function result() {
+  if (!store.all('items').length) {
+    return emptyState('Chưa có goshuin nào', 'Chụp ảnh goshuin vừa nhận và thêm vào đây.', html`<button type="button" class="btn btn-primary" data-act="add">${icon('plus', 18)}<span>Thêm goshuin</span></button>`);
   }
+  const list = filtered();
   if (!list.length) return emptyState('Không có gì khớp bộ lọc', 'Thử bỏ bớt bộ lọc.', html`<button type="button" class="btn" data-act="reset">Bỏ hết bộ lọc</button>`);
   const fee = list.reduce((n, it) => n + (Number(it.fee) || 0), 0);
-  return html`<p class="count-line">${list.length} ${scope === 'goshuin' ? 'goshuin' : 'vật sưu tầm'}${fee ? `, tổng phí ${fmtYen(fee)}` : ''}</p>${grid(list)}`;
+  return html`<p class="count-line">${list.length} mục${fee ? `, tổng phí ${fmtYen(fee)}` : ''}</p><div class="photo-grid">${list.map(itemTile)}</div>`;
 }
 
-function collectionView(scope) {
-  const s = ui[scope];
-  const mine = store.all('items').filter((it) => (scope === 'goshuin' ? it.kind === 'goshuin' : it.kind !== 'goshuin'));
-  const years = yearsOf(mine);
-  const books = store.all('books');
-  const kinds = allKinds().filter((k) => k.id !== 'goshuin');
-  const sel = (key, options, label) => html`<select aria-label="${label}" data-change="set" data-key="${key}">${options.map(([v, l]) => html`<option value="${v}"${String(s[key]) === String(v) ? raw(' selected') : ''}>${l}</option>`)}</select>`;
-
-  const body = html`<div class="stack">
-    <div class="toolbar">
-      <div class="search">${icon('search')}<input type="search" value="${s.q}" placeholder="Tìm theo nơi nhận, nội dung…" aria-label="Tìm trong bộ sưu tập" data-input="q" autocomplete="off"></div>
-      <div class="filters">
-        ${scope === 'others' ? sel('kind', [['', 'Mọi loại'], ...kinds.map((k) => [k.id, k.name])], 'Loại') : ''}
-        ${sel('year', [['', 'Mọi năm'], ...years.map((y) => [y, y])], 'Năm')}
-        ${scope === 'goshuin' ? html`
-          ${sel('faith', [['', 'Chùa và đền'], ['temple', 'Chỉ chùa'], ['shrine', 'Chỉ đền']], 'Chùa hay đền')}
-          ${sel('book', [['', 'Mọi sổ'], ['none', 'Không ở trong sổ'], ...books.map((b) => [b.id, b.name])], 'Sổ')}
-          <button type="button" class="btn btn-sm" data-act="limited" aria-pressed="${String(s.limited)}">${s.limited ? icon('check', 16) : ''}<span>Chỉ bản giới hạn</span></button>` : html`
-          <button type="button" class="btn btn-sm" data-act="add-kind">${icon('plus', 16)}<span>Loại mới</span></button>`}
-      </div>
-    </div>
-    <div id="it-result" class="stack">${result(scope)}</div>
-    ${scope === 'goshuin' && mine.length ? html`<a class="btn btn-block no-print" href="#/print/goshuin">${icon('print', 18)}<span>Làm sách ảnh để in hoặc lưu PDF</span></a>` : ''}
-  </div>
-  <button type="button" class="fab" data-act="add">${icon('plus')}<span>${scope === 'goshuin' ? 'Goshuin' : 'Thêm'}</span></button>`;
-
+export function goshuinView() {
+  const all = store.all('items');
+  const years = [...new Set(all.map((it) => yearOf(it.date)).filter(Boolean))].sort((a, b) => b - a);
+  const kinds = [...new Set(all.map((it) => it.kind))].map(kindOf);
+  const sel = (key, options, label) => html`<select aria-label="${label}" data-change="set" data-key="${key}">${options.map(([v, l]) => html`<option value="${v}"${ui[key] === String(v) ? raw(' selected') : ''}>${l}</option>`)}</select>`;
   return {
-    title: scope === 'goshuin' ? 'Goshuin' : 'Sưu tập khác',
-    tab: scope === 'goshuin' ? 'temple' : 'more',
-    back: scope === 'goshuin' ? '#/temple' : '#/more',
-    body,
+    title: 'Goshuin',
+    tab: 'home',
+    back: '#/home',
+    body: html`<div class="stack">
+      <div class="toolbar">
+        <div class="search">${icon('search')}<input type="search" value="${ui.q}" placeholder="Tìm theo nơi nhận, nội dung…" aria-label="Tìm goshuin" data-input="q" autocomplete="off"></div>
+        <div class="filters">
+          ${sel('year', [['', 'Mọi năm'], ...years.map((y) => [y, y])], 'Năm')}
+          ${sel('faith', [['', 'Chùa và đền'], ['temple', 'Chỉ chùa'], ['shrine', 'Chỉ đền']], 'Chùa hay đền')}
+          ${kinds.length > 1 ? sel('kind', [['', 'Mọi loại dấu'], ...kinds.map((k) => [k.id, k.name])], 'Loại') : ''}
+        </div>
+      </div>
+      <div id="it-result" class="stack">${result()}</div>
+    </div>
+    <button type="button" class="fab" data-act="add">${icon('plus')}<span>Goshuin</span></button>`,
     actions: {
       q: (el) => {
-        s.q = el.value;
-        $('#it-result').innerHTML = result(scope).s;
+        ui.q = el.value;
+        $('#it-result').innerHTML = result().s;
         hydratePhotos($('#it-result'));
       },
       set: (el) => {
-        s[el.dataset.key] = el.value;
-        rerender();
-      },
-      limited: () => {
-        s.limited = !s.limited;
+        ui[el.dataset.key] = el.value;
         rerender();
       },
       reset: () => {
-        Object.assign(s, scope === 'goshuin' ? { q: '', year: '', book: '', limited: false, faith: '' } : { q: '', year: '', kind: '' });
+        Object.assign(ui, { q: '', year: '', faith: '', kind: '' });
         rerender();
       },
       item: (el) => openItem(el.dataset.id),
-      add: () => openItemForm(null, { kind: scope === 'goshuin' ? 'goshuin' : s.kind || kinds[0].id, bookId: scope === 'goshuin' && s.book && s.book !== 'none' ? s.book : undefined }),
-      'add-kind': async () => {
-        const res = await openSheet({
-          title: 'Loại sưu tầm mới',
-          body: html`<form class="form" data-submit="save" novalidate>
-            ${field({ name: 'name', label: 'Tên loại', required: true, full: true, placeholder: 'Ví dụ: Vé tàu kỷ niệm' })}
-            ${field({ name: 'glyph', label: 'Một chữ làm ký hiệu', placeholder: '券', hint: 'Một chữ kanji hoặc chữ cái.' })}
-            <div class="btn-row end"><button type="button" class="btn" data-act="close-sheet">Huỷ</button><button type="submit" class="btn btn-primary">Thêm loại</button></div>
-          </form>`,
-          actions: {
-            save: async (form) => {
-              const f = readForm(form);
-              if (!f.name) {
-                formError(form, 'Cần có tên loại.');
-                return;
-              }
-              const k = await store.save('kinds', { name: f.name, glyph: [...(f.glyph || '集')][0] });
-              form.dataset.dirty = '';
-              closeSheet(k);
-            },
-          },
-        });
-        if (res) {
-          s.kind = res.id;
-          toast(`Đã thêm loại “${res.name}”.`);
-        }
-      },
+      add: () => openItemForm(null, { kind: 'goshuin' }),
     },
   };
 }
-
-export const goshuinView = () => collectionView('goshuin');
-export const othersView = () => collectionView('others');

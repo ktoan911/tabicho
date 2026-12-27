@@ -1,8 +1,8 @@
-// Ngày lễ Nhật Bản (国民の祝日) tính theo luật hiện hành, và công cụ tìm kỳ nghỉ dài.
+// Ngày lễ Nhật Bản (国民の祝日) tính theo luật hiện hành.
 // Xuân phân và thu phân tính bằng công thức thiên văn gần đúng (đúng cho 1980–2099);
 // ngày chính thức do Đài thiên văn quốc gia công bố vào tháng 2 năm trước đó.
 
-import { addDays, toDate, ymd, diffDays } from './dates.js';
+import { addDays, toDate } from './dates.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const d = (y, m, day) => `${y}-${pad(m)}-${pad(day)}`;
@@ -85,115 +85,3 @@ export function holidayOn(date) {
   return holidaysOf(Number(date.slice(0, 4))).get(date) || null;
 }
 
-export const isWeekend = (date) => [0, 6].includes(toDate(date).getDay());
-/** Ngày không phải đi làm: thứ bảy, chủ nhật hoặc ngày lễ. */
-export const isOffDay = (date) => isWeekend(date) || !!holidayOn(date);
-
-/** Ngày lễ từ `from` trong `days` ngày tới. */
-export function upcomingHolidays(from, days = 120) {
-  const out = [];
-  const end = addDays(from, days);
-  for (const y of [Number(from.slice(0, 4)), Number(end.slice(0, 4))]) {
-    for (const [date, h] of holidaysOf(y)) if (date >= from && date <= end && !out.some((x) => x.date === date)) out.push({ date, ...h });
-  }
-  return out;
-}
-
-/**
- * Tìm kỳ nghỉ dài: những đợt nghỉ liên tục dài nhất có được khi xin tối đa `maxLeave` ngày phép.
- * Mỗi kết quả là một đợt cực đại (hai đầu đều là ngày nghỉ sẵn), không lồng nhau.
- * `isOff` cho phép tính thêm ngày nghỉ riêng (nghỉ cuối năm, Obon của công ty).
- * @returns {Array<{start: string, end: string, days: number, leave: string[], holidays: string[], score: number}>}
- */
-export function longBreaks(from, to, { maxLeave = 2, minDays = 4, isOff = isOffDay } = {}) {
-  const n = diffDays(from, to) + 1;
-  if (n <= 0) return [];
-  const dates = Array.from({ length: n }, (_, i) => addDays(from, i));
-  const off = dates.map((x) => !!isOff(x));
-  const best = new Map(); // khoá start|end → kết quả
-
-  for (let leave = 0; leave <= maxLeave; leave++) {
-    let lo = 0;
-    let used = 0;
-    for (let hi = 0; hi < n; hi++) {
-      if (!off[hi]) used++;
-      while (used > leave) {
-        if (!off[lo]) used--;
-        lo++;
-      }
-      // Co hai đầu về ngày nghỉ sẵn: xin phép ở rìa không làm kỳ nghỉ "liền" thêm.
-      let a = lo;
-      let b = hi;
-      while (a <= b && !off[a]) a++;
-      while (b >= a && !off[b]) b--;
-      if (a > b) continue;
-      const days = b - a + 1;
-      if (days < minDays) continue;
-      // Chỉ nhận đợt cực đại: ngày liền trước và liền sau (nếu có) không phải ngày nghỉ.
-      if ((a > 0 && off[a - 1]) || (b < n - 1 && off[b + 1])) continue;
-      const leaveDays = dates.slice(a, b + 1).filter((_, i) => !off[a + i]);
-      const key = `${a}|${b}`;
-      if (!best.has(key)) {
-        best.set(key, {
-          start: dates[a],
-          end: dates[b],
-          days,
-          leave: leaveDays,
-          holidays: dates.slice(a, b + 1).filter((x) => holidayOn(x)),
-          score: days / (leaveDays.length + 1),
-        });
-      }
-    }
-  }
-  // Bỏ đợt nằm trọn trong đợt khác dùng cùng số ngày phép hoặc ít hơn.
-  const list = [...best.values()];
-  const kept = list.filter((x) => !list.some((y) => y !== x && y.start <= x.start && y.end >= x.end && y.leave.length <= x.leave.length));
-  return kept.sort((x, y) => x.start.localeCompare(y.start) || y.days - x.days);
-}
-
-/**
- * Các cuối tuần (kể cả ngày lễ liền kề) chưa có kế hoạch.
- * @param {Array<{start: string, end: string}>} busy khoảng ngày đã bận (chuyến đi…)
- * @returns {Array<{start: string, end: string, days: number, holiday: boolean}>}
- */
-export function freeWeekends(from, weeks = 8, busy = [], isOff = isOffDay) {
-  const out = [];
-  const end = addDays(from, weeks * 7);
-  let cur = from;
-  while (cur <= end) {
-    if (!isOff(cur)) {
-      cur = addDays(cur, 1);
-      continue;
-    }
-    let last = cur;
-    while (isOff(addDays(last, 1))) last = addDays(last, 1);
-    const taken = busy.some((b) => b.start <= last && (b.end || b.start) >= cur);
-    const span = diffDays(cur, last) + 1;
-    if (!taken && span >= 2) out.push({ start: cur, end: last, days: span, holiday: span > 2 });
-    cur = addDays(last, 1);
-  }
-  return out;
-}
-
-/** Lưới ngày của một tháng (tuần bắt đầu từ thứ hai), ô ngoài tháng là null. */
-export function monthGrid(year, month) {
-  const first = new Date(year, month - 1, 1, 12);
-  const lead = (first.getDay() + 6) % 7;
-  const count = new Date(year, month, 0).getDate();
-  const cells = [...new Array(lead).fill(null), ...Array.from({ length: count }, (_, i) => ymd(new Date(year, month - 1, i + 1, 12)))];
-  while (cells.length % 7) cells.push(null);
-  return cells;
-}
-
-/**
- * Ngày nghỉ riêng thường gặp ở công ty Nhật, bật tắt được trong lịch.
- * @param {{newYear?: boolean, obon?: boolean}} opts
- */
-export function companyOff(opts = {}) {
-  return (date) => {
-    const md = date.slice(5);
-    if (opts.newYear && (md >= '12-29' || md <= '01-03')) return true;
-    if (opts.obon && md >= '08-13' && md <= '08-16') return true;
-    return false;
-  };
-}

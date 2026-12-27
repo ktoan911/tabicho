@@ -1,27 +1,28 @@
-// Lên kế hoạch: gợi ý nơi chưa đi ở gần, và xếp lộ trình một ngày có tính giờ nhận goshuin.
+// Đi tiếp gần đó, và thứ tự đi trong ngày tiết kiệm thời gian hoặc tiền nhất (có tính vé tháng).
 
 import { html, raw, icon, joinText } from '../dom.js';
 import { TRAVEL_MODES, category } from '../models.js';
 import { prefShortJa } from '../data/prefectures.js';
 import { today, hmToMin, minToHm, fmtDuration, fmtDate } from '../lib/dates.js';
-import { hasPos, fmtDistance, sortByDistance } from '../lib/geo.js';
+import { hasPos, fmtDistance } from '../lib/geo.js';
+import { fmtYen } from '../lib/text.js';
 import { schedule, optimize, gmapsDirectionsUrl, DETOUR } from '../lib/planner.js';
-import { allRoutes, findRoute, stationPos, nearbyStations, routeProgress } from '../lib/routes.js';
 import { buildIndex } from '../lib/stats.js';
-import { suggestPrompt, suggestResult } from '../lib/ai-prompts.js';
+import { suggestPrompt, suggestResult, nearbyQuestion } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, toast, busy, confirmDialog, emptyState, rerender, currentPosition, reportError } from './core.js';
 import { catBadge, pickPlace } from './widgets.js';
 import { needAi, askJson, aiButton } from './ai-ui.js';
+import { createMap, numberIcon, popupHtml, fitTo } from './map.js';
+import { searchOn, googleSearch, sourcesBlock, locatePlaces, nearbyPlaces, lastVisitedPlace, passStops, getPass } from './tools.js';
 
-const DEFAULT_PLAN = { name: '', date: today(), startTime: '09:00', mode: 'walk', startKind: 'first', startPos: null, returnToStart: false, stops: [] };
+const DEFAULT_PLAN = { name: '', date: today(), startTime: '09:00', mode: 'transit', goal: 'time', startKind: 'first', startPos: null, returnToStart: false, stops: [] };
 const getPlan = () => ({ ...DEFAULT_PLAN, ...(store.getMeta('planner', {}) || {}) });
 const setPlan = (patch) => store.setMeta('planner', { ...getPlan(), ...patch });
-const overrides = () => store.getMeta('stationLoc', {});
 
 /** Biến một mục trong kế hoạch ({key, stay}) thành điểm dừng có toạ độ và giờ mở/đóng. */
 function resolveStop(entry) {
-  const [type, a, b] = entry.key.split(':');
+  const [type, a] = entry.key.split(':');
   if (type === 'p') {
     const p = store.get('places', a);
     if (!p) return null;
@@ -31,34 +32,25 @@ function resolveStop(entry) {
       lat: p.lat, lng: p.lng, stay: entry.stay ?? p.stayMin ?? 30, open: hmToMin(g.open), close: hmToMin(g.close), hours: g.open || g.close ? `goshuin ${g.open || '?'}–${g.close || '?'}` : '',
     };
   }
-  if (type === 's') {
-    const route = findRoute(a, store.all('routes'));
-    const s = route?.stations.find((x) => x.no === Number(b));
-    if (!s) return null;
-    const pos = stationPos(route.id, s, overrides());
-    return {
-      id: entry.key, name: `${route.numbered ? `#${s.no} ` : ''}${s.name}`, sub: route.name, category: route.kind === 'shrine' ? 'shrine' : 'temple', href: `#/temple/routes/${route.id}`,
-      lat: pos?.lat ?? null, lng: pos?.lng ?? null, stay: entry.stay ?? 30, open: null, close: null, hours: '',
-    };
-  }
   return null;
 }
 
-async function addStops(keys) {
+export async function addStops(keys) {
   const plan = getPlan();
   const have = new Set(plan.stops.map((s) => s.key));
   const fresh = keys.filter((k) => !have.has(k));
   if (!fresh.length) {
-    toast('Điểm này đã có trong lộ trình.');
+    toast('Điểm này đã có trong thứ tự đi.');
     return;
   }
   await setPlan({ stops: [...plan.stops, ...fresh.map((key) => ({ key }))] });
-  toast(`Đã thêm ${fresh.length} điểm vào lộ trình.`, { action: { label: 'Mở lộ trình', run: () => { location.hash = '#/planner'; } } });
+  toast(`Đã thêm ${fresh.length} điểm vào thứ tự đi.`, { action: { label: 'Mở', run: () => { location.hash = '#/planner'; } } });
 }
 
 // ---------- AI gợi ý điểm đến ----------
 
-export function openAiSuggest(defaultRequest = '') {
+/** @param {{request?: string, around?: string, km?: number}} init around: tên khu vực để tìm Google quanh đó */
+export function openAiSuggest({ request: defaultRequest = '', around = '', km = 30 } = {}) {
   if (!needAi()) return Promise.resolve();
   const db = store.snapshot();
   const idx = buildIndex(db);
@@ -71,7 +63,7 @@ export function openAiSuggest(defaultRequest = '') {
         <button type="submit" class="btn btn-primary">${icon('spark', 18)}<span>Gợi ý</span></button>
       </form>
       <div data-out class="stack"></div>
-      <p class="ai-note">AI gợi ý từ kiến thức chung và không tra cứu web: hãy tự kiểm tra giờ mở cửa và địa chỉ. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
+      <p class="ai-note">${searchOn() ? 'App tìm Google trước rồi nhờ AI chọn.' : 'Chưa có key Gemini nên AI chỉ gợi ý từ kiến thức chung, không tìm Google.'} Hãy kiểm tra lại giờ mở cửa. Tên những nơi bạn đã đi được gửi kèm để AI không gợi ý trùng.</p>
     </div>`,
     actions: {
       ask: async (form) => {
@@ -79,8 +71,10 @@ export function openAiSuggest(defaultRequest = '') {
         if (!request) return;
         const out = form.closest('.sheet').querySelector('[data-out]');
         await busy(form.querySelector('button'), async () => {
+          const found = searchOn() ? await googleSearch(around ? nearbyQuestion({ around, km, request }) : `Search the web for places worth visiting in Japan now: ${request}. Include season, opening hours and fees; give names in Japanese.`) : null;
           const ideas = suggestResult(await askJson(suggestPrompt({
-            request,
+            request: around ? `${request} (quanh ${around}, trong khoảng ${km} km)` : request,
+            research: found?.text || '',
             visited: db.places.filter((p) => idx.visited(p.id)).map((p) => p.name),
             wishlist: db.places.filter((p) => !idx.visited(p.id)).map((p) => p.name),
             liked: db.places.filter((p) => p.rating >= 4).map((p) => p.name),
@@ -93,7 +87,7 @@ export function openAiSuggest(defaultRequest = '') {
                 <span class="row-meta">${joinText([prefShortJa(i.pref), i.city, i.stay ? `khoảng ${i.stay} phút` : ''], ' / ')}</span>
                 <span class="small">${i.why}</span></span>
                 <span class="row-end"><button type="button" class="btn btn-sm" data-act="wish" data-i="${n}">Muốn đi</button></span>
-              </li>`)}</ul>`.s
+              </li>`)}</ul>${sourcesBlock(found)}`.s
             : '<p class="lede">AI không đưa ra được gợi ý nào. Thử mô tả cụ thể hơn.</p>';
         });
       },
@@ -104,38 +98,35 @@ export function openAiSuggest(defaultRequest = '') {
           toast('Nơi này đã có trong sổ.');
           return;
         }
-        await store.save('places', { name: idea.name, reading: idea.reading, category: idea.category, pref: idea.pref, city: idea.city, wish: true, stayMin: idea.stay, notes: idea.why ? `AI gợi ý: ${idea.why}` : '', tags: ['AI gợi ý'], goshuin: {}, lat: null, lng: null });
+        const saved = await store.save('places', { name: idea.name, reading: idea.reading, category: idea.category, pref: idea.pref, city: idea.city, wish: true, stayMin: idea.stay, notes: idea.why ? `AI gợi ý: ${idea.why}` : '', tags: ['AI gợi ý'], goshuin: {}, lat: null, lng: null });
         el.disabled = true;
         el.textContent = 'Đã thêm';
-        toast('Đã thêm vào danh sách muốn đi. Mở địa điểm để đặt vị trí trên bản đồ.');
+        const { located } = await locatePlaces([saved.id]);
+        toast(located ? 'Đã thêm vào danh sách muốn đi và đặt vị trí trên bản đồ.' : 'Đã thêm vào danh sách muốn đi. Mở địa điểm để đặt vị trí trên bản đồ.');
       },
     },
   });
 }
 
-// ---------- Gợi ý gần đây ----------
+// ---------- Đi tiếp gần đó ----------
 
-const near = { center: null, label: '', km: 5, onlyStarted: false };
+const near = { center: null, label: '', km: 10 };
 const RADII = [1, 3, 5, 10, 30, 100];
 
 export function nearbyView() {
-  const db = store.snapshot();
-  const idx = buildIndex(db);
+  const idx = buildIndex(store.snapshot());
   const home = store.getMeta('home', null);
-  const routes = allRoutes(db.routes);
-  const anyStarted = routes.some((r) => routeProgress(r, db.progress).count > 0);
-  let places = [];
-  let stations = [];
-  if (near.center) {
-    places = sortByDistance(db.places.filter((p) => p.wish || !idx.visited(p.id)), near.center).filter((x) => x.km <= near.km);
-    stations = nearbyStations(routes, db.progress, overrides(), near.center, near.km, { onlyStarted: near.onlyStarted && anyStarted }).slice(0, 60);
+  if (!near.center) {
+    const last = lastVisitedPlace();
+    if (last) Object.assign(near, { center: { lat: last.place.lat, lng: last.place.lng }, label: last.place.name });
   }
-  const noPosWish = db.places.filter((p) => (p.wish || !idx.visited(p.id)) && !hasPos(p)).length;
+  const places = near.center ? nearbyPlaces(near.center, near.km) : [];
+  const noPosWish = store.all('places').filter((p) => (p.wish || !idx.visited(p.id)) && !hasPos(p)).length;
 
   return {
-    title: 'Gợi ý gần đây',
-    tab: 'more',
-    back: '#/more',
+    title: 'Đi tiếp gần đó',
+    tab: 'home',
+    back: '#/home',
     body: html`<div class="stack-lg">
       <div class="plate pad stack">
         <p>${near.center ? html`Quanh <strong>${near.label}</strong>, bán kính ${near.km} km.` : 'Chọn điểm làm tâm để tìm nơi chưa đi ở xung quanh.'}</p>
@@ -146,33 +137,16 @@ export function nearbyView() {
         </div>
         <div class="filters">
           <select aria-label="Bán kính" data-change="km">${RADII.map((r) => html`<option value="${r}"${near.km === r ? raw(' selected') : ''}>Trong ${r} km</option>`)}</select>
-          ${anyStarted ? html`<select aria-label="Tuyến hành hương" data-change="started">
-            <option value="0"${near.onlyStarted ? '' : raw(' selected')}>Mọi tuyến hành hương</option><option value="1"${near.onlyStarted ? raw(' selected') : ''}>Chỉ tuyến đang đi</option></select>` : ''}
         </div>
       </div>
-
-      ${near.center ? html`
-        <section>
-          <div class="section-head"><h2>Nơi muốn đi (${places.length})</h2></div>
-          ${places.length ? html`<ul class="list">${places.map(({ item, km }) => html`<li class="row">
-            ${catBadge(item.category, { visited: idx.visited(item.id) })}
-            <a class="row-main" href="#/places/${item.id}" style="text-decoration:none"><span class="row-title" style="display:block">${item.name}</span><span class="row-meta">${joinText([`cách ${fmtDistance(km)}`, category(item.category).vi], ' / ')}</span></a>
-            <span class="row-end"><button type="button" class="btn btn-sm" data-act="plan" data-key="p:${item.id}">${icon('plus', 16)}<span>Lộ trình</span></button></span>
-          </li>`)}</ul>` : html`<p class="lede small">Không có nơi muốn đi nào trong bán kính này.${noPosWish ? ` ${noPosWish} nơi muốn đi chưa đặt vị trí nên không tính được khoảng cách.` : ''}</p>`}
-        </section>
-        <section>
-          <div class="section-head"><h2>Điểm hành hương chưa đi (${stations.length})</h2></div>
-          ${stations.length ? html`<ul class="list">${stations.map((s) => html`<li class="row">
-            <span class="badge g-faith">${s.route.numbered ? s.station.no : '巡'}</span>
-            <a class="row-main" href="#/temple/routes/${s.route.id}" style="text-decoration:none"><span class="row-title" style="display:block">${s.station.name}</span><span class="row-meta">${joinText([`cách ${fmtDistance(s.km)}`, s.route.name], ' / ')}</span></a>
-            <span class="row-end"><button type="button" class="btn btn-sm" data-act="plan" data-key="s:${s.route.id}:${s.station.no}">${icon('plus', 16)}<span>Lộ trình</span></button></span>
-          </li>`)}</ul>` : html`<p class="lede small">Không có điểm hành hương nào còn thiếu trong bán kính này.</p>`}
-        </section>` : ''}
-
+      ${near.center ? html`<section>
+        <div class="section-head"><h2>Nơi chưa đi trong sổ (${places.length})</h2></div>
+        ${places.length ? html`<ul class="list">${places.map((x) => nearRow(x, idx))}</ul>` : html`<p class="lede small">Không có nơi muốn đi nào trong bán kính này.${noPosWish ? ` ${noPosWish} nơi muốn đi chưa đặt vị trí nên không tính được khoảng cách.` : ''}</p>`}
+      </section>` : ''}
       <section class="stack">
-        <div class="section-head"><h2>Chưa biết đi đâu?</h2></div>
-        ${aiButton('ai', 'Nhờ AI gợi ý điểm đến', { cls: 'btn btn-block' })}
-        <a class="btn btn-block" href="#/planner">${icon('route', 18)}<span>Mở lộ trình đang xếp (${getPlan().stops.length} điểm)</span></a>
+        <div class="section-head"><h2>Tìm nơi mới</h2></div>
+        ${aiButton('ai', searchOn() ? 'Tìm Google và nhờ AI gợi ý' : 'Nhờ AI gợi ý', { cls: 'btn btn-primary btn-block' })}
+        <a class="btn btn-block" href="#/planner">${icon('route', 18)}<span>Mở thứ tự đi (${getPlan().stops.length} điểm)</span></a>
       </section>
     </div>`,
     actions: {
@@ -200,17 +174,26 @@ export function nearbyView() {
         near.km = Number(el.value);
         rerender();
       },
-      started: (el) => {
-        near.onlyStarted = el.value === '1';
-        rerender();
-      },
       plan: (el) => addStops([el.dataset.key]),
-      ai: () => openAiSuggest(near.center && near.label !== 'vị trí hiện tại' ? `Gợi ý nơi nên đi gần ${near.label}` : ''),
+      ai: () => {
+        const named = near.center && near.label !== 'vị trí hiện tại';
+        const around = !near.center ? '' : named ? near.label : `${near.center.lat.toFixed(3)}, ${near.center.lng.toFixed(3)}`;
+        return openAiSuggest({ request: 'Nơi đáng ghé, đi tàu hoặc đi bộ được', around, km: near.km });
+      },
     },
   };
 }
 
-// ---------- Xếp lộ trình ----------
+/** Một nơi chưa đi kèm khoảng cách và nút đưa vào thứ tự đi. */
+export function nearRow({ item, km }, idx) {
+  return html`<li class="row">
+    ${catBadge(item.category, { visited: idx.visited(item.id) })}
+    <a class="row-main" href="#/places/${item.id}"><span class="row-title">${item.name}</span><span class="row-meta">${joinText([`cách ${fmtDistance(km)}`, category(item.category).vi], ' / ')}</span></a>
+    <span class="row-end"><button type="button" class="btn btn-sm" data-act="plan" data-key="p:${item.id}" aria-label="Đưa ${item.name} vào thứ tự đi">${icon('plus', 16)}<span>Đi</span></button></span>
+  </li>`;
+}
+
+// ---------- Thứ tự đi ----------
 
 function startPoint(plan) {
   if (plan.startKind === 'home') {
@@ -221,6 +204,33 @@ function startPoint(plan) {
   return null;
 }
 
+const legFareText = (f) => (!f?.direct ? '' : f.yen ? `tàu khoảng ${fmtYen(f.yen)}` : 'tàu ¥0 nhờ vé tháng');
+
+/** Vẽ thứ tự đi lên bản đồ: ghim đánh số và đường nối. */
+export function mountRoute(el, stops, start = null, back = false) {
+  if (!el || !stops.length) return null;
+  const map = createMap(el);
+  if (!map) return null;
+  const L = globalThis.L;
+  const line = [...(start ? [start] : []), ...stops, ...(start && back ? [start] : [])].map((p) => [p.lat, p.lng]);
+  if (line.length > 1) L.polyline(line, { color: '#257de0', weight: 4, opacity: 0.85 }).addTo(map);
+  if (start) L.marker([start.lat, start.lng], { icon: numberIcon('⚑'), title: start.label || 'Xuất phát' }).addTo(map).bindPopup(popupHtml(start.label || 'Xuất phát'));
+  stops.forEach((p, i) => L.marker([p.lat, p.lng], { icon: numberIcon(String(i + 1)), title: p.name }).addTo(map).bindPopup(popupHtml(p.name, p.sub, p.href)));
+  fitTo(map, [...stops, ...(start ? [start] : [])], { maxZoom: 14 });
+  return () => map.remove();
+}
+
+/** Sắp lại kế hoạch đang có theo ưu tiên đã chọn (trợ lý dùng sau khi thêm các điểm). */
+export async function optimizePlan() {
+  const plan = getPlan();
+  const start = startPoint(plan);
+  const usable = plan.stops.map(resolveStop).filter((s) => s && hasPos(s));
+  if (usable.length < 2) return;
+  const best = optimize(usable, { start, startMin: hmToMin(plan.startTime) ?? 540, mode: plan.mode, returnToStart: plan.returnToStart && !!start, goal: plan.goal, pass: passStops() });
+  const order = best.order.map((s) => s.id);
+  await setPlan({ stops: [...order.map((k) => plan.stops.find((s) => s.key === k)), ...plan.stops.filter((s) => !order.includes(s.key))] });
+}
+
 export function view() {
   const plan = getPlan();
   const home = store.getMeta('home', null);
@@ -228,8 +238,9 @@ export function view() {
   const usable = resolved.filter((r) => r.stop && hasPos(r.stop)).map((r) => r.stop);
   const start = startPoint(plan);
   const startMin = hmToMin(plan.startTime) ?? 540;
-  const opts = { start, startMin, mode: plan.mode, returnToStart: plan.returnToStart && !!start };
+  const opts = { start, startMin, mode: plan.mode, returnToStart: plan.returnToStart && !!start, goal: plan.goal === 'money' ? 'money' : 'time', pass: passStops() };
   const result = usable.length ? schedule(usable, opts) : null;
+  const pass = getPass();
   const saved = store.all('plans').slice().sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const mode = TRAVEL_MODES.find((m) => m.id === plan.mode) || TRAVEL_MODES[0];
   const maps = usable.length ? gmapsDirectionsUrl(usable, opts) : { url: '' };
@@ -245,6 +256,7 @@ export function view() {
         ${field({ name: 'startTime', label: 'Giờ xuất phát', type: 'time', value: plan.startTime })}
         ${field({ name: 'mode', label: 'Di chuyển bằng', type: 'select', value: plan.mode, options: TRAVEL_MODES.map((m) => [m.id, m.vi]) })}
         ${field({ name: 'startKind', label: 'Xuất phát', type: 'select', value: plan.startKind, options: startOptions })}
+        ${field({ name: 'goal', label: 'Ưu tiên', type: 'select', value: opts.goal, options: [['time', 'Nhanh nhất'], ['money', 'Tốn ít tiền tàu nhất']] })}
         ${field({ name: 'returnToStart', label: 'Quay về điểm xuất phát', type: 'checkbox', value: plan.returnToStart, full: true })}
       </form>
     </div>
@@ -257,7 +269,7 @@ export function view() {
           if (!stop) return html`<li class="row strip-item pending"><span class="badge off">?</span><span class="row-main"><span class="row-title">Điểm đã bị xoá</span></span><span class="row-end"><button type="button" class="icon-btn" data-act="remove" data-key="${entry.key}" aria-label="Bỏ khỏi lộ trình">${icon('x', 18)}</button></span></li>`;
           const r = rowOf.get(stop.id);
           const meta = r ? joinText([
-            r.travel > 0.5 ? `đi ${fmtDuration(r.travel)}` : '',
+            r.travel > 0.5 ? `đi ${fmtDuration(r.travel)}` : '', legFareText(r.fare),
             `đến ${minToHm(r.arrive)}`, r.wait > 0.5 ? `chờ mở cửa ${fmtDuration(r.wait)}` : '', `rời ${minToHm(r.depart)}`,
           ], ' / ') : 'Chưa đặt vị trí nên không xếp được vào lịch';
           return html`<li class="row strip-item${r ? '' : ' pending'}" style="--c:var(--g-${category(stop.category).group})">
@@ -265,6 +277,7 @@ export function view() {
             <span class="row-main vstack">
               <a class="row-title" href="${stop.href}" style="text-decoration:none">${stop.name}</a>
               <span class="row-meta">${meta}</span>
+              ${r?.fare?.via ? html`<span class="row-meta">Dùng vé tháng từ ga ${r.fare.via.enter.name} tới ga ${r.fare.via.exit.name}</span>` : ''}
               ${stop.hours ? html`<span class="row-meta">${stop.hours}</span>` : ''}
               ${r?.late ? html`<span class="late">Đến lúc ${minToHm(r.begin)}, trễ ${fmtDuration(r.lateBy)} so với giờ nhận goshuin.</span>` : ''}
               <span class="loc-line">
@@ -280,7 +293,7 @@ export function view() {
             </span>
           </li>`;
         })}
-        ${result && opts.returnToStart ? html`<li class="row strip-item" style="--c:var(--line-strong)"><span class="badge off">${icon('flag', 18)}</span><span class="row-main"><span class="row-title">Về ${start.label || 'điểm xuất phát'}</span><span class="row-meta">đi ${fmtDuration(result.back)} / đến ${minToHm(result.endMin)}</span></span></li>` : ''}
+        ${result && opts.returnToStart ? html`<li class="row strip-item" style="--c:var(--line-strong)"><span class="badge off">${icon('flag', 18)}</span><span class="row-main"><span class="row-title">Về ${start.label || 'điểm xuất phát'}</span><span class="row-meta">${joinText([`đi ${fmtDuration(result.back)}`, legFareText(result.backFare), `đến ${minToHm(result.endMin)}`], ' / ')}</span></span></li>` : ''}
       </ol>` : emptyState('Chưa có điểm dừng nào', 'Thêm những nơi bạn định ghé trong ngày, rồi để app sắp thứ tự.')}
       <div class="btn-row" style="margin-top:12px">
         <button type="button" class="btn grow" data-act="add">${icon('plus', 18)}<span>Thêm điểm</span></button>
@@ -288,11 +301,14 @@ export function view() {
       </div>
     </section>
 
+    ${usable.length ? html`<div class="map" data-plan-map aria-label="Thứ tự đi trên bản đồ"></div>` : ''}
+
     ${result ? html`<section class="plate pad stack">
       <p><strong>${fmtDuration(result.totalMin)}</strong> cho ${usable.length} điểm, kết thúc khoảng <strong>${minToHm(result.endMin)}</strong>.
         Riêng di chuyển ${fmtDuration(result.travelMin)} (${mode.vi.toLowerCase()})${result.waitMin > 0.5 ? `, chờ mở cửa ${fmtDuration(result.waitMin)}` : ''}.</p>
+      ${mode.id === 'transit' && result.fullYen ? html`<p>Tiền tàu ước tính <strong>${fmtYen(result.yen) || '¥0'}</strong>${result.fullYen > result.yen ? html`, nhờ vé tháng bớt được <strong>${fmtYen(result.fullYen - result.yen)}</strong>` : ''}. ${pass ? '' : html`<a href="#/rail">Khai báo vé tháng</a> để app tính đường rẻ hơn.`}</p>` : ''}
       ${result.lateCount ? html`<p class="late">${result.lateCount} điểm sẽ đến sau giờ nhận goshuin. Thử xuất phát sớm hơn, bớt điểm hoặc bấm “Sắp thứ tự tốt nhất”.</p>` : ''}
-      <p class="hint">Thời gian di chuyển là ước tính từ khoảng cách đường chim bay nhân ${DETOUR} và tốc độ trung bình (${mode.kmh} km/h), không phải chỉ đường thật. Hãy kiểm tra lại bằng bản đồ.</p>
+      <p class="hint">Thời gian di chuyển là ước tính từ khoảng cách đường chim bay nhân ${DETOUR} và tốc độ trung bình (${mode.kmh} km/h), không phải chỉ đường thật. Tiền tàu cũng ước tính theo quãng đường. Muốn giá thật thì mở <a href="#/rail">Tàu và vé tháng</a>.</p>
       <div class="btn-row">
         ${maps.url ? html`<a class="btn grow" href="${maps.url}" target="_blank" rel="noopener noreferrer">${icon('nav', 18)}<span>Mở chỉ đường Google Maps</span></a>` : ''}
         <button type="button" class="btn grow" data-act="save">${icon('download', 18)}<span>Lưu lộ trình này</span></button>
@@ -320,15 +336,16 @@ export function view() {
   };
 
   return {
-    title: 'Xếp lộ trình',
-    tab: 'more',
-    back: '#/more',
+    title: 'Thứ tự đi',
+    tab: 'trips',
+    back: '#/trips',
     body,
+    mount: (root) => mountRoute(root.querySelector('[data-plan-map]'), usable, start, opts.returnToStart),
     actions: {
       settings: async (form, e) => {
         if (e.target.dataset.change && e.target.dataset.change !== 'settings') return;
         const f = readForm(form);
-        const patch = { date: f.date, startTime: f.startTime || '09:00', mode: f.mode, startKind: f.startKind, returnToStart: !!f.returnToStart };
+        const patch = { date: f.date, startTime: f.startTime || '09:00', mode: f.mode, goal: f.goal, startKind: f.startKind, returnToStart: !!f.returnToStart };
         if (f.startKind === 'here' && !(plan.startKind === 'here' && hasPos(plan.startPos))) {
           try {
             const pos = await currentPosition();
@@ -371,8 +388,10 @@ export function view() {
         const rest = cur.filter((s) => !order.includes(s.key));
         await setPlan({ stops: [...order.map((key) => cur.find((s) => s.key === key)), ...rest] });
         const saving = result.totalMin - best.plan.totalMin;
+        const cheaper = result.yen - best.plan.yen;
         toast(best.plan.lateCount
           ? `Đã sắp lại, nhưng vẫn còn ${best.plan.lateCount} điểm trễ giờ nhận goshuin.`
+          : cheaper > 0 && opts.goal === 'money' ? `Đã sắp lại, bớt khoảng ${fmtYen(cheaper)} tiền tàu.`
           : saving > 1 ? `Đã sắp lại, ngắn hơn ${fmtDuration(saving)}.` : 'Thứ tự hiện tại đã là tốt nhất.');
       },
       save: async () => {

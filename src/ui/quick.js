@@ -4,24 +4,17 @@ import { html, icon, joinText } from '../dom.js';
 import { sortByDistance, fmtDistance, hasPos } from '../lib/geo.js';
 import { importImage } from '../lib/image.js';
 import { reverseGeocode } from '../lib/geocode.js';
-import { allRoutes, nearbyStations } from '../lib/routes.js';
 import { identifyPrompt, identifyResult } from '../lib/ai-prompts.js';
 import { fmtDate, today } from '../lib/dates.js';
 import * as store from '../store.js';
 import { openSheet, closeSheet, currentPosition, reportError, photoImg, busy, toast } from './core.js';
 import { catBadge, pickPlace } from './widgets.js';
 import { openPlaceForm, openVisitForm, quickVisit } from './place-form.js';
-import { openStationCheck } from './routes-view.js';
 import { aiButton, needAi, askJson, photoDataUrl } from './ai-ui.js';
 
 const NEAR_KM = 0.4;
 
-function nearby(pos) {
-  const places = sortByDistance(store.all('places'), pos).filter((x) => x.km <= NEAR_KM).slice(0, 6);
-  const routes = allRoutes(store.all('routes'));
-  const stations = nearbyStations(routes, store.all('progress'), store.getMeta('stationLoc', {}), pos, NEAR_KM).slice(0, 4);
-  return { places, stations };
-}
+const nearby = (pos) => sortByDistance(store.all('places'), pos).filter((x) => x.km <= NEAR_KM).slice(0, 6);
 
 async function suggestName(pos) {
   if (navigator.onLine === false) return {};
@@ -33,11 +26,11 @@ async function suggestName(pos) {
   }
 }
 
-/** "Tôi đang ở đây": tìm địa điểm và trạm hành hương quanh vị trí hiện tại để ghi nhận. */
+/** "Tôi đang ở đây": tìm địa điểm quanh vị trí hiện tại để ghi lượt ghé. */
 export async function checkInHere(button) {
   const pos = await busy(button, () => currentPosition());
   if (!pos) return;
-  const { places, stations } = nearby(pos);
+  const places = nearby(pos);
   const choice = await openSheet({
     title: 'Tôi đang ở đây',
     body: html`<div class="stack">
@@ -45,17 +38,11 @@ export async function checkInHere(button) {
         <ul class="list">${places.map(({ item, km }) => html`<li><button type="button" class="row" data-act="visit" data-id="${item.id}">
           ${catBadge(item.category)}<span class="row-main"><span class="row-title">${item.name}</span><span class="row-meta">cách ${fmtDistance(km)} / bấm để ghi lượt ghé hôm nay</span></span>
         </button></li>`)}</ul></div>` : ''}
-      ${stations.length ? html`<div><div class="section-head"><h2>Trạm hành hương ở gần đây</h2></div>
-        <ul class="list">${stations.map((s) => html`<li><button type="button" class="row" data-act="station" data-route="${s.route.id}" data-no="${s.station.no}">
-          <span class="badge g-faith">${s.route.numbered ? s.station.no : '巡'}</span>
-          <span class="row-main"><span class="row-title">${s.station.name}</span><span class="row-meta">${s.route.name} / cách ${fmtDistance(s.km)}</span></span>
-        </button></li>`)}</ul></div>` : ''}
-      ${!places.length && !stations.length ? html`<p class="lede">Không có địa điểm nào trong sổ nằm trong bán kính ${fmtDistance(NEAR_KM)} quanh bạn.</p>` : ''}
+      ${!places.length ? html`<p class="lede">Không có địa điểm nào trong sổ nằm trong bán kính ${fmtDistance(NEAR_KM)} quanh bạn.</p>` : ''}
       <button type="button" class="btn btn-primary btn-block" data-act="new">${icon('plus', 18)}<span>Tạo địa điểm mới tại đây</span></button>
     </div>`,
     actions: {
       visit: (el) => closeSheet({ visit: el.dataset.id }),
-      station: (el) => closeSheet({ station: [el.dataset.route, Number(el.dataset.no)] }),
       new: async (el) => {
         const hint = await busy(el, () => suggestName(pos));
         closeSheet({ create: hint || {} });
@@ -64,7 +51,6 @@ export async function checkInHere(button) {
   });
   if (!choice) return;
   if (choice.visit) await quickVisit(choice.visit);
-  else if (choice.station) await openStationCheck(choice.station[0], choice.station[1]);
   else if (choice.create) {
     const place = await openPlaceForm(null, { ...choice.create, lat: pos.lat, lng: pos.lng, status: 'visited' });
     if (place && !place.deleted) location.hash = `#/places/${place.id}`;
@@ -97,7 +83,7 @@ export async function addFromPhoto() {
   }
   const pos = hasPos(img) ? { lat: img.lat, lng: img.lng } : null;
   const date = img.takenAt && img.takenAt <= today() ? img.takenAt : today();
-  const near = pos ? nearby(pos).places : [];
+  const near = pos ? nearby(pos) : [];
   let used = false;
 
   const choice = await openSheet({

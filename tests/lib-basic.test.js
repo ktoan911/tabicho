@@ -8,7 +8,6 @@ import { readExif } from '../src/lib/exif.js';
 import { createZip, readZip, crc32 } from '../src/lib/zip.js';
 import { toCSV } from '../src/lib/csv.js';
 import { parseNominatim } from '../src/lib/geocode.js';
-import { bookUsage, nextFreePage, pageConflict } from '../src/lib/collection.js';
 
 test('dates: cộng trừ ngày, năm nhuận, định dạng', () => {
   assert.equal(D.addDays('2026-12-26', 7), '2027-01-02');
@@ -20,8 +19,6 @@ test('dates: cộng trừ ngày, năm nhuận, định dạng', () => {
   assert.ok(D.isYmd('2026-02-28'));
   assert.ok(!D.isYmd('2026-02-30'));
   assert.ok(!D.isYmd('26/12/2026'));
-  assert.equal(D.seasonOf('2026-11-03'), 'autumn');
-  assert.equal(D.seasonOf('2026-01-03'), 'winter');
 });
 
 test('dates: giờ phút', () => {
@@ -226,25 +223,4 @@ test('geocode: đọc kết quả Nominatim', () => {
   assert.equal(r.lat, 34.994856);
   assert.equal(parseNominatim({ lat: 'x', lon: '1' }), null);
   assert.equal(parseNominatim({ lat: '21.03', lon: '105.85', address: { country_code: 'vn', city: 'Hà Nội' } }).pref, null);
-});
-
-test('collection: trang đã dùng trong sổ goshuincho', () => {
-  const book = { id: 'b1', totalPages: 10 };
-  const items = [
-    { id: 'i1', bookId: 'b1', page: 1, date: '2026-01-01' },
-    { id: 'i2', bookId: 'b1', page: 2, spread: true, date: '2026-01-02' },
-    { id: 'i3', bookId: 'b1', date: '2026-01-03' },
-    { id: 'i4', bookId: 'other', page: 1 },
-  ];
-  const u = bookUsage(book, items);
-  assert.equal(u.used, 4);
-  assert.equal(u.remaining, 6);
-  assert.equal(u.pct, 40);
-  assert.equal(u.pages.get(3).id, 'i2');
-  assert.deepEqual(u.unplaced.map((i) => i.id), ['i3']);
-  assert.equal(nextFreePage(book, items), 4);
-  assert.equal(nextFreePage(book, items, true), 4);
-  assert.equal(pageConflict(book, items, 3, false, 'new').id, 'i2');
-  assert.equal(pageConflict(book, items, 2, true, 'i2'), null);
-  assert.equal(pageConflict(book, items, 5, false, 'new'), null);
 });

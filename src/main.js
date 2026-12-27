@@ -8,39 +8,27 @@ import { APP } from './models.js';
 
 import * as home from './ui/home.js';
 import * as places from './ui/places.js';
-import * as trips from './ui/trips.js';
-import * as temple from './ui/temple.js';
 import * as items from './ui/items.js';
-import * as books from './ui/books.js';
-import * as luck from './ui/luck.js';
-import * as remindersView from './ui/reminders-view.js';
-import * as routesView from './ui/routes-view.js';
-import * as more from './ui/more.js';
+import * as trips from './ui/trips.js';
+import * as tour from './ui/tour-view.js';
 import * as planner from './ui/planner.js';
-import * as statsView from './ui/stats-view.js';
-import * as prefmap from './ui/prefmap.js';
-import * as achievements from './ui/achievements.js';
+import * as rail from './ui/rail-view.js';
+import * as weather from './ui/weather-view.js';
+import * as mapView from './ui/map-view.js';
+import * as diary from './ui/diary-view.js';
+import * as summary from './ui/summary-view.js';
 import * as assistant from './ui/assistant.js';
 import * as settings from './ui/settings.js';
 import * as dataView from './ui/data-view.js';
-import * as calendarView from './ui/calendar-view.js';
-import * as goalsView from './ui/goals-view.js';
-import * as seasonsView from './ui/seasons-view.js';
-import * as foodView from './ui/food-view.js';
-import * as gameView from './ui/game-view.js';
-import * as todayAi from './ui/today-ai.js';
-import * as toolsView from './ui/tools-view.js';
-import * as exploreMap from './ui/explore-map.js';
-import * as railView from './ui/rail-view.js';
 import * as guide from './ui/guide.js';
 import { guideKey } from './lib/guides.js';
 
 const TABS = [
-  { id: 'home', hash: '#/home', label: 'Trang chủ', icon: 'home' },
-  { id: 'places', hash: '#/places', label: 'Địa điểm', icon: 'pin' },
-  { id: 'trips', hash: '#/trips', label: 'Chuyến đi', icon: 'bag' },
-  { id: 'temple', hash: '#/temple', label: 'Chùa đền', icon: 'torii' },
-  { id: 'more', hash: '#/more', label: 'Khác', icon: 'more' },
+  { id: 'home', hash: '#/home', label: 'Đã đến', icon: 'pin' },
+  { id: 'trips', hash: '#/trips', label: 'Kế hoạch', icon: 'bag' },
+  { id: 'map', hash: '#/map', label: 'Bản đồ', icon: 'map' },
+  { id: 'diary', hash: '#/diary', label: 'Nhật ký', icon: 'book' },
+  { id: 'summary', hash: '#/summary', label: 'Tổng kết', icon: 'chart' },
 ];
 
 // [mẫu đường dẫn, hàm dựng màn hình]. `:x` là tham số.
@@ -48,40 +36,20 @@ const ROUTES = [
   ['home', home.view],
   ['places', places.listView],
   ['places/:id', places.detailView],
+  ['goshuin', items.goshuinView],
+  ['nearby', planner.nearbyView],
   ['trips', trips.listView],
   ['trips/:id', trips.detailView],
-  ['temple', temple.view],
-  ['temple/goshuin', items.goshuinView],
-  ['temple/books', books.listView],
-  ['temple/books/:id', books.detailView],
-  ['temple/routes', routesView.listView],
-  ['temple/routes/:id', routesView.detailView],
-  ['temple/fortunes', luck.fortunesView],
-  ['temple/charms', luck.charmsView],
-  ['temple/reminders', remindersView.view],
-  ['more', more.view],
-  ['collections', items.othersView],
+  ['tour', tour.view],
   ['planner', planner.view],
-  ['nearby', planner.nearbyView],
-  ['stats', statsView.view],
-  ['prefectures', prefmap.view],
-  ['badges', achievements.badgesView],
-  ['review', achievements.reviewView],
-  ['review/:year', achievements.reviewView],
+  ['rail', rail.view],
+  ['weather', weather.view],
+  ['map', mapView.view],
+  ['diary', diary.view],
+  ['summary', summary.view],
   ['ai', assistant.view],
   ['settings', settings.view],
   ['data', dataView.view],
-  ['print/goshuin', dataView.printView],
-  ['calendar', calendarView.view],
-  ['goals', goalsView.view],
-  ['seasons', seasonsView.view],
-  ['food', foodView.view],
-  ['journey', gameView.view],
-  ['today', todayAi.todayView],
-  ['ai-tools', todayAi.toolsView],
-  ['tools', toolsView.view],
-  ['explore', exploreMap.view],
-  ['rail', railView.view],
   ['guide', guide.view],
 ];
 
@@ -126,7 +94,7 @@ function renderTop({ title, back, top }, help) {
   $('#topbar').innerHTML = html`
     ${back ? html`<a class="icon-btn" href="${back}" aria-label="Quay lại">${icon('back')}</a>` : ''}
     <h1>${title || APP.name}</h1>
-    <div class="top-actions">${top || ''}${guide.guideButton(help)}</div>`.s;
+    <div class="top-actions">${top || ''}${back ? '' : html`<a class="icon-btn" href="#/ai" aria-label="Trợ lý AI">${icon('spark')}</a>`}${guide.guideButton(help)}${back ? '' : html`<a class="icon-btn" href="#/settings" aria-label="Cài đặt">${icon('gear')}</a>`}</div>`.s;
   document.title = title ? `${title} — ${APP.name}` : `${APP.name} — ${APP.tagline}`;
 }
 
@@ -147,7 +115,7 @@ async function render({ keepScroll = false } = {}) {
   try {
     view = found
       ? await found.fn(found.params, query)
-      : { title: 'Không tìm thấy', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Trang này không tồn tại</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
+      : { title: 'Không tìm thấy', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Mục này không còn trong app</p><p>App đã gom lại còn năm mục ở thanh dưới màn hình.</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
   } catch (err) {
     console.error(err);
     view = { title: 'Lỗi', tab: 'home', back: '#/home', body: html`<div class="empty"><p class="empty-title">Không mở được màn hình này</p><p>${err?.message || 'Lỗi không xác định.'}</p><a class="btn" href="#/home">Về trang chủ</a></div>` };
