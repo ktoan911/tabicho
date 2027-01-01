@@ -25,14 +25,13 @@ import * as dataView from './ui/data-view.js';
 import * as guide from './ui/guide.js';
 import { guideKey } from './lib/guides.js';
 
+// Bản đồ mở từ Đã đến, Tổng kết mở từ Nhật ký: thanh tab chỉ giữ năm mục dùng hằng ngày.
 const TABS = [
   { id: 'home', hash: '#/home', label: 'Đã đến', icon: 'pin' },
   { id: 'goshuin', hash: '#/goshuin', label: 'Goshuin', icon: 'stamp' },
-  { id: 'trips', hash: '#/trips', label: 'Kế hoạch', icon: 'bag' },
   { id: 'ai', hash: '#/ai', label: 'Hỏi AI', icon: 'spark', big: true },
-  { id: 'map', hash: '#/map', label: 'Bản đồ', icon: 'map' },
+  { id: 'trips', hash: '#/trips', label: 'Kế hoạch', icon: 'bag' },
   { id: 'diary', hash: '#/diary', label: 'Nhật ký', icon: 'book' },
-  { id: 'summary', hash: '#/summary', label: 'Tổng kết', icon: 'chart' },
 ];
 
 // [mẫu đường dẫn, hàm dựng màn hình]. `:x` là tham số.
@@ -133,9 +132,12 @@ async function render({ keepScroll = false } = {}) {
   }
   const y = keepScroll ? window.scrollY : scrollPos.get(key) || 0;
   const help = found ? guideKey(found.pattern) : null;
+  // Vẽ lại cùng một màn hình thì phần nào đang mở vẫn mở.
+  const folds = key === prevKey ? new Map([...main.querySelectorAll('details[id]')].map((d) => [d.id, d.open])) : new Map();
   renderTop(view, help);
   renderTabs(view.tab);
-  main.innerHTML = `${guide.guideIntro(help)}${view.body ?? ''}`;
+  main.innerHTML = `${view.back ? '' : guide.guideIntro(help)}${view.body ?? ''}`;
+  for (const d of main.querySelectorAll('details[id]')) if (folds.has(d.id)) d.open = folds.get(d.id);
   // Thanh thẻ dài hơn màn hình: đưa thẻ đang chọn vào giữa
   const tab = $('.tabs [aria-current]', main);
   if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - (tab.parentElement.clientWidth - tab.offsetWidth) / 2;

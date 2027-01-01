@@ -10,7 +10,7 @@ import { buildIndex, yearsWithData } from '../lib/stats.js';
 import { gmapsPlaceUrl } from '../lib/planner.js';
 import * as store from '../store.js';
 import { rerender, emptyState, stars, photoImg, viewPhoto, toast, currentPosition, reportError } from './core.js';
-import { placeRow } from './widgets.js';
+import { placeRow, filterButton, filterOpen, toggleFilters } from './widgets.js';
 import { createMap, mapName, placeIcon } from './map.js';
 import { openPlaceForm, openVisitForm, quickVisit } from './place-form.js';
 import { openItemForm, openItem, itemTile } from './items.js';
@@ -72,12 +72,13 @@ export function listView(params, query) {
   const db = store.snapshot();
   const idx = buildIndex(db);
   const years = yearsWithData(db);
+  const active = ui.category || ui.pref || ui.year || ui.sort !== 'recent';
 
   const body = html`<div class="stack">
     <div class="toolbar">
-      <div class="search">${icon('search')}<input type="search" value="${ui.q}" placeholder="Tìm tên, romaji, kana, thẻ…" aria-label="Tìm địa điểm" data-input="q" autocomplete="off"></div>
+      <div class="search-row"><div class="search">${icon('search')}<input type="search" value="${ui.q}" placeholder="Tìm tên, romaji, kana, thẻ…" aria-label="Tìm địa điểm" data-input="q" autocomplete="off"></div>${filterButton(ui, active)}</div>
       <div class="seg" role="group" aria-label="Trạng thái">${segBtn('status', 'all', ui.status, 'Tất cả')}${segBtn('status', 'visited', ui.status, 'Đã đến')}${segBtn('status', 'wish', ui.status, 'Muốn đi')}</div>
-      <div class="filters">
+      ${filterOpen(ui, active) ? html`<div class="filters">
         <select aria-label="Loại" data-change="category">
           <option value="">Mọi loại</option><option value="faith"${ui.category === 'faith' ? raw(' selected') : ''}>Chùa và đền</option>
           ${CATEGORIES.map((c) => html`<option value="${c.id}"${ui.category === c.id ? raw(' selected') : ''}>${c.vi}</option>`)}
@@ -93,7 +94,7 @@ export function listView(params, query) {
         <select aria-label="Sắp xếp" data-change="sort">
           ${[['recent', 'Ghé gần đây'], ['name', 'Theo tên'], ['rating', 'Đánh giá cao'], ['near', 'Gần tôi']].map(([v, l]) => html`<option value="${v}"${ui.sort === v ? raw(' selected') : ''}>${l}</option>`)}
         </select>
-      </div>
+      </div>` : ''}
     </div>
     <div id="pl-result" class="stack">${resultHtml(db, idx)}</div>
   </div>
@@ -114,6 +115,7 @@ export function listView(params, query) {
     back: '#/home',
     body,
     actions: {
+      filters: () => toggleFilters(ui, active),
       q: (el) => {
         ui.q = el.value;
         refresh();
@@ -163,14 +165,6 @@ function goshuinSummary(g = {}) {
 }
 
 /** Hai "ga liền kề": nơi bạn đến lần đầu ngay trước và ngay sau nơi này. */
-function neighbours(place, db, idx) {
-  const order = db.places.map((p) => ({ p, first: idx.firstVisit(p.id) })).filter((x) => x.first)
-    .sort((a, b) => a.first.localeCompare(b.first) || (a.p.createdAt || '').localeCompare(b.p.createdAt || ''));
-  const i = order.findIndex((x) => x.p.id === place.id);
-  if (i < 0) return { prev: null, next: null, pos: 0, total: order.length };
-  return { prev: order[i - 1]?.p || null, next: order[i + 1]?.p || null, pos: i + 1, total: order.length };
-}
-
 export function detailView({ id }) {
   const db = store.snapshot();
   const place = store.get('places', id);
@@ -181,7 +175,6 @@ export function detailView({ id }) {
   const cat = category(place.category);
   const visits = (idx.visitsByPlace.get(place.id) || []).slice().reverse();
   const items = db.items.filter((it) => it.placeId === place.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  const nb = neighbours(place, db, idx);
   const trips = new Map(db.trips.map((t) => [t.id, t]));
   const mapsUrl = gmapsPlaceUrl(place, [place.name, place.city].filter(Boolean).join(' '));
   const g = goshuinSummary(place.goshuin);
@@ -190,21 +183,22 @@ export function detailView({ id }) {
   const fee = place.fee === '' || place.fee == null ? null : Number(place.fee);
   const firstPhoto = visits.find((v) => v.photoIds?.[0]);
 
+  // Ba điều cần ngay khi sắp đi; phần còn lại gập trong “Thông tin khác”.
+  const key = [
+    ['Goshuin', g],
+    ['Giờ mở cửa', joinText([joinText([place.openFrom, place.openTo], '–'), place.closedDays ? `nghỉ ${place.closedDays}` : ''], ', ')],
+    ['Vé vào cửa', fee === 0 ? 'Miễn phí' : fee ? fmtYen(fee) : ''],
+  ].filter(([, v]) => v);
   const info = [
     ['Loại', `${cat.vi} (${cat.ja})`],
     ['Khu vực', joinText([prefName(place.pref), place.city], ', ')],
-    ['Đánh giá', place.rating ? stars(place.rating) : ''],
     ['Thẻ', place.tags?.length ? html`<span class="tags">${place.tags.map((t) => html`<span class="tag">${t}</span>`)}</span>` : ''],
     ['Tông phái', place.sect],
     ['Vị được thờ', place.deity],
     ['Thường cầu về', place.benefits],
-    ['Goshuin', g],
-    ['Vé vào cửa', fee === 0 ? 'Miễn phí' : fee ? fmtYen(fee) : ''],
-    ['Giờ mở cửa', joinText([joinText([place.openFrom, place.openTo], '–'), place.closedDays ? `nghỉ ${place.closedDays}` : ''], ', ')],
     ['Đẹp vì', place.bestNote],
     ['Tham quan dự kiến', place.stayMin ? `${place.stayMin} phút` : ''],
     ['Trang web', /^https?:\/\//i.test(place.url || '') ? html`<a href="${place.url}" target="_blank" rel="noopener noreferrer">${place.url.replace(/^https?:\/\//i, '')}</a>` : ''],
-    ['Ghi chú', place.notes],
   ].filter(([, v]) => v);
 
   const body = html`<div class="stack-lg">
@@ -214,27 +208,20 @@ export function detailView({ id }) {
         ${place.reading ? html`<p class="sign-reading">${place.reading}</p>` : ''}
         <h2 class="sign-name ja">${place.name}</h2>
         <p class="sign-sub">${joinText([place.alias, prefName(place.pref), cat.vi], ' / ')}</p>
-      </div>
-      <div class="sign-adj">
-        ${nb.prev ? html`<a href="#/places/${nb.prev.id}" aria-label="Nơi đến trước đó: ${nb.prev.name}">${icon('back', 14)}<span>${nb.prev.name}</span></a>` : html`<span></span>`}
-        <span class="here">${visits.length ? `Nơi thứ ${nb.pos}/${nb.total}` : 'Muốn đi'}</span>
-        ${nb.next ? html`<a class="to-next" href="#/places/${nb.next.id}" aria-label="Nơi đến sau đó: ${nb.next.name}"><span>${nb.next.name}</span>${icon('next', 14)}</a>` : html`<span></span>`}
+        ${place.rating ? html`<p class="sign-stars">${stars(place.rating)}</p>` : ''}
       </div>
     </div>
 
     <div class="stack" style="--gap:8px">
       <button type="button" class="btn btn-primary btn-block" data-act="today">${icon('check', 18)}<span>Đã đến hôm nay</span></button>
-      <div class="btn-row">
-        <button type="button" class="btn grow" data-act="visit">${icon('calendar', 18)}<span>Ghi ngày khác</span></button>
-        <button type="button" class="btn grow" data-act="plan" data-key="p:${place.id}">${icon('route', 18)}<span>Vào thứ tự đi</span></button>
-        ${mapsUrl ? html`<a class="btn grow" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">${icon('nav', 18)}<span>Dẫn đường</span></a>` : ''}
+      <div class="acts">
+        <button type="button" data-act="visit">${icon('calendar', 20)}<span>Ngày khác</span></button>
+        ${mapsUrl ? html`<a href="${mapsUrl}" target="_blank" rel="noopener noreferrer">${icon('nav', 20)}<span>Dẫn đường</span></a>` : ''}
+        <button type="button" data-act="plan" data-key="p:${place.id}">${icon('route', 20)}<span>Thứ tự đi</span></button>
+        <button type="button" data-act="${place.wish ? 'unwish' : 'wish'}" aria-pressed="${String(!!place.wish)}">${icon('heart', 20)}<span>Muốn đi${visits.length ? ' lại' : ''}</span></button>
       </div>
     </div>
-    ${place.wish ? html`<p class="notice">Nơi này đang nằm trong danh sách muốn đi${visits.length ? ' lại' : ''}. <button type="button" class="linklike" data-act="unwish">Bỏ khỏi danh sách</button></p>`
-      : html`<p><button type="button" class="linklike small" data-act="wish">${icon('heart', 14)} Thêm vào danh sách muốn đi${visits.length ? ' lại' : ''}</button></p>`}
-
-    ${info.length ? html`<dl class="kv plate">${info.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>` : ''}
-    ${hasPos(place) ? html`<div class="map small" id="pd-map" aria-label="Vị trí trên bản đồ"></div>` : html`<p class="lede small">Chưa đặt vị trí trên bản đồ. Bấm Sửa để đặt.</p>`}
+    ${place.notes ? html`<p class="pre">${place.notes}</p>` : ''}
 
     <section>
       <div class="section-head"><h2>Lượt ghé (${visits.length})</h2></div>
@@ -257,10 +244,14 @@ export function detailView({ id }) {
       <ul class="list">${foods.map((x) => html`<li><a class="row" href="#/diary?t=food"><span class="badge">食</span><span class="row-main"><span class="row-title">${x.name}</span><span class="row-meta">${fmtDate(x.date)}</span></span><span class="row-end">${stars(x.taste)}</span></a></li>`)}</ul>
     </section>` : ''}
 
-    <section>
+    ${items.length || isFaith(place.category) || place.category === 'castle' ? html`<section>
       <div class="section-head"><h2>Goshuin (${items.length})</h2><button type="button" class="linklike" data-act="add-item">Thêm</button></div>
       ${items.length ? html`<div class="photo-grid">${items.map((it) => itemTile(it))}</div>` : html`<p class="lede small">Chưa có gì. ${isFaith(place.category) ? 'Nhận goshuin xong thì thêm vào đây.' : 'Dấu và gojōin của nơi này sẽ hiện ở đây.'}</p>`}
-    </section>
+    </section>` : ''}
+
+    ${key.length ? html`<dl class="kv plate">${key.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>` : ''}
+    <details class="group" id="pd-info"><summary>Thông tin khác</summary><dl class="kv">${info.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl></details>
+    ${hasPos(place) ? html`<div class="map small" id="pd-map" aria-label="Vị trí trên bản đồ"></div>` : html`<p class="lede small">Chưa đặt vị trí trên bản đồ. Bấm hình bút chì ở góc trên để đặt.</p>`}
 
     ${near.length ? html`<section>
       <div class="section-head"><h2>Đi tiếp gần đó</h2></div>

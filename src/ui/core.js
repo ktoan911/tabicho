@@ -258,12 +258,15 @@ export function field(spec) {
       ${spec.max != null ? raw(`max="${esc(spec.max)}"`) : ''} ${spec.autocomplete ? raw(`autocomplete="${esc(spec.autocomplete)}"`) : raw('autocomplete="off"')}
       ${spec.lang ? raw(`lang="${esc(spec.lang)}"`) : ''}>`;
   }
-  return html`<div class="field${spec.full ? ' full' : ''}">
+  return html`<div class="field${spec.full ? ' full' : spec.half ? ' half' : ''}">
     <label class="label" for="${id}">${label}${required ? html`<span class="req" aria-hidden="true"> *</span>` : ''}</label>
     ${spec.suffix ? html`<div class="with-suffix">${control}<span class="suffix">${spec.suffix}</span></div>` : control}
     ${hint ? html`<small class="hint">${hint}</small>` : ''}
   </div>`;
 }
+
+/** Phần ít dùng của form, gập lại sau một dòng. `open`: mở sẵn khi trong đó đã có dữ liệu. */
+export const more = (label, inner, { open = false, id = '' } = {}) => html`<details class="group"${attr('open', !!open)}${id ? html` id="${id}"` : ''}><summary>${label}</summary><div class="form">${inner}</div></details>`;
 
 /** Đọc mọi trường có `name` trong form thành một đối tượng, ép kiểu theo data-kind. */
 export function readForm(form) {

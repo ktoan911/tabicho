@@ -203,8 +203,8 @@ export function view() {
           <datalist id="rail-names">${names.map((n) => html`<option value="${n}"></option>`)}</datalist>
           <div class="field"><label class="label" for="fr-from">Từ</label><input id="fr-from" type="text" name="from" value="${q.from}" list="rail-names" lang="ja" placeholder="横浜" autocomplete="off"></div>
           <div class="field"><label class="label" for="fr-to">Đến ga hoặc địa điểm</label><input id="fr-to" type="text" name="to" value="${q.to}" list="rail-names" lang="ja" placeholder="鎌倉" autocomplete="off"></div>
-          ${field({ name: 'date', label: 'Ngày', type: 'date', value: q.date })}
-          ${field({ name: 'time', label: 'Giờ đi', type: 'time', value: q.time })}
+          ${field({ name: 'date', half: true, label: 'Ngày', type: 'date', value: q.date })}
+          ${field({ name: 'time', half: true, label: 'Giờ đi', type: 'time', value: q.time })}
           <div class="btn-row"><button type="submit" class="btn btn-primary grow">${icon('search', 18)}<span>Tìm cách đi rẻ nhất</span></button></div>
         </form>
       </section>

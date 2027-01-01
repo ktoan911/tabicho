@@ -3,7 +3,7 @@
 import { html, icon, $, joinText } from '../dom.js';
 import { category } from '../models.js';
 import { today, fmtDate, fmtDateLong, isYmd } from '../lib/dates.js';
-import { truncate, matches } from '../lib/text.js';
+import { truncate, matches, fmtYen } from '../lib/text.js';
 import { foodKind } from '../lib/food.js';
 import { diaryPrompt, polishPrompt } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
@@ -11,6 +11,7 @@ import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog
 import { createPhotoPicker } from './widgets.js';
 import { needAi, askText, aiButton } from './ai-ui.js';
 import { recordVoiceNote } from './voice.js';
+import { periodReview } from '../lib/stats.js';
 import { foodTab } from './food-view.js';
 
 /** Ghi chép có thật của một ngày, làm chất liệu cho AI. */
@@ -137,10 +138,18 @@ function listHtml() {
   </article>`)}`;
 }
 
+/** Lối vào Tổng kết, kèm vài con số của tháng này. */
+function summaryRow() {
+  const month = today().slice(0, 7);
+  const r = periodReview(store.snapshot(), month);
+  return html`<ul class="list"><li><a class="row" href="#/summary"><span class="badge g-culture">${icon('chart', 18)}</span><span class="row-main"><span class="row-title">Tổng kết</span>
+    <span class="row-meta">${r.visits ? joinText([`Tháng này đến ${r.places} nơi`, r.spend ? `chi ${fmtYen(r.spend)}` : ''], ', ') : 'Xem lại từng tháng, từng năm'}</span></span><span class="row-end">${icon('next', 18)}</span></a></li></ul>`;
+}
+
 export function view(params, query = {}) {
-  const t = ['food', 'wish'].includes(query.t) ? query.t : 'diary';
-  const food = t === 'diary' ? null : foodTab(t === 'wish');
-  const tabs = html`<nav class="tabs" aria-label="Nhật ký">${[['diary', 'Nhật ký'], ['food', 'Món ngon'], ['wish', 'Món muốn thử']].map(([id, label]) => html`<a href="#/diary${id === 'diary' ? '' : `?t=${id}`}"${t === id ? html` aria-current="true"` : ''}>${label}</a>`)}</nav>`;
+  const t = ['food', 'wish'].includes(query.t) ? 'food' : 'diary'; // t=wish là đường dẫn cũ
+  const food = t === 'food' ? foodTab() : null;
+  const tabs = html`<nav class="tabs" aria-label="Nhật ký">${[['diary', 'Nhật ký'], ['food', 'Món ăn']].map(([id, label]) => html`<a href="#/diary${id === 'diary' ? '' : `?t=${id}`}"${t === id ? html` aria-current="true"` : ''}>${label}</a>`)}</nav>`;
   const had = store.all('diaries').some((d) => d.date === today());
   const rec = dayRecords(today());
 
@@ -149,6 +158,7 @@ export function view(params, query = {}) {
     tab: 'diary',
     body: html`<div class="stack-lg">${tabs}
       ${food ? food.body : html`
+        ${summaryRow()}
         ${rec.count && !had ? html`<p class="notice">Hôm nay bạn đã ghi ${rec.count} mục. <button type="button" class="linklike" data-act="add">Viết nhật ký hôm nay</button></p>` : ''}
         ${store.all('diaries').length > 4 ? html`<label class="search">${icon('search', 18)}<input type="search" value="${ui.q}" placeholder="Tìm trong nhật ký" aria-label="Tìm trong nhật ký" data-input="q"></label>` : ''}
         <div class="stack" id="dr-list">${listHtml()}</div>`}

@@ -7,8 +7,8 @@ import { FOOD_KINDS, foodKind, overall } from '../lib/food.js';
 import { foodPrompt, foodResult } from '../lib/ai-prompts.js';
 import { prefName } from '../data/prefectures.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, emptyState, photoImg, stars, busy, rerender } from './core.js';
-import { createPhotoPicker, placeField, wirePlaceField, prefOptions } from './widgets.js';
+import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, emptyState, photoImg, stars, busy, rerender, more } from './core.js';
+import { createPhotoPicker, placeField, wirePlaceField, prefOptions, filterButton, filterOpen, toggleFilters } from './widgets.js';
 import { quickCreatePlace } from './place-form.js';
 import { aiButton, needAi, askJson, photoDataUrl } from './ai-ui.js';
 
@@ -26,18 +26,20 @@ export function openFoodForm(food = null, preset = {}) {
       <div class="field full"><span class="label">Ảnh</span><div class="photo-picker" data-photos></div></div>
       <div class="full">${aiButton('ai-food', 'AI nhận ra món từ ảnh')}</div>
       ${field({ name: 'name', label: 'Tên món', value: f0.name, required: true, full: true, placeholder: 'Ví dụ: 博多ラーメン', lang: 'ja' })}
-      ${field({ name: 'kind', label: 'Loại', type: 'select', value: f0.kind, options: FOOD_KINDS.map((k) => [k.id, k.vi]) })}
-      ${field({ name: 'pref', label: 'Tỉnh', type: 'select', value: f0.pref ?? '', options: prefOptions(), numeric: true })}
-      ${field({ name: 'wish', label: 'Mới chỉ muốn thử', type: 'checkbox', value: f0.wish, full: true, hint: 'Món nằm trong danh sách muốn thử cho tới khi bạn bỏ dấu này.' })}
       ${placeField({ placeId: f0.placeId, placeName: f0.shop, label: 'Quán hoặc địa điểm' })}
-      ${field({ name: 'date', label: 'Ngày ăn', type: 'date', value: f0.date, max: today() })}
-      ${field({ name: 'price', label: 'Giá', type: 'number', value: f0.price, suffix: 'yên', min: 0, step: 10, inputmode: 'numeric' })}
+      ${field({ name: 'date', half: true, label: 'Ngày ăn', type: 'date', value: f0.date, max: today() })}
+      ${field({ name: 'price', half: true, label: 'Giá', type: 'number', value: f0.price, suffix: 'yên', min: 0, step: 10, inputmode: 'numeric' })}
       ${field({ name: 'taste', label: 'Vị', type: 'rating', value: f0.taste, full: true })}
+      ${field({ name: 'wish', label: 'Mới chỉ muốn thử', type: 'checkbox', value: f0.wish, full: true })}
+      ${more('Loại món, chấm thêm, ghi chú', html`
+      ${field({ name: 'kind', half: true, label: 'Loại', type: 'select', value: f0.kind, options: FOOD_KINDS.map((k) => [k.id, k.vi]) })}
+      ${field({ name: 'pref', half: true, label: 'Tỉnh', type: 'select', value: f0.pref ?? '', options: prefOptions(), numeric: true })}
       ${field({ name: 'value', label: 'Đáng tiền', type: 'rating', value: f0.value, full: true })}
       ${field({ name: 'service', label: 'Phục vụ', type: 'rating', value: f0.service, full: true })}
       ${field({ name: 'specialty', label: 'Là đặc sản địa phương', type: 'checkbox', value: f0.specialty, full: true })}
       ${field({ name: 'best', label: 'Một trong những món ngon nhất từng ăn', type: 'checkbox', value: f0.best, full: true })}
       ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: f0.notes, full: true, rows: 2 })}
+      `, { open: !isNew && !!(f0.value || f0.service || f0.specialty || f0.best || f0.notes) })}
       <div class="btn-row end">
         ${isNew ? '' : html`<button type="button" class="btn btn-danger" data-act="delete">${icon('trash', 18)}<span>Xoá</span></button><span class="grow"></span>`}
         <button type="button" class="btn" data-act="close-sheet">Huỷ</button>
@@ -118,26 +120,30 @@ function foodRow(f) {
   </button></li>`;
 }
 
-/** Nội dung tab món ăn trong màn hình Nhật ký. */
-export function foodTab(wish) {
+/** Nội dung tab món ăn trong màn hình Nhật ký: món muốn thử ở trên, món đã ăn ở dưới. */
+export function foodTab() {
   const foods = store.all('foods');
-  const list = foods.filter((f) => !!f.wish === wish).filter((f) => !ui.kind || (f.kind || 'other') === ui.kind)
+  const list = foods.filter((f) => !ui.kind || (f.kind || 'other') === ui.kind)
     .filter((f) => matches(ui.q, [f.name, f.shop, store.get('places', f.placeId)?.name, f.notes]))
     .sort((a, b) => (ui.sort === 'best' ? Number(b.best || 0) - Number(a.best || 0) || overall(b) - overall(a) : 0) || (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
-  const result = () => (list.length ? html`<ul class="list">${list.map(foodRow)}</ul>` : foods.some((f) => !!f.wish === wish) ? html`<p class="lede small">Không có món nào khớp.</p>`
-    : wish ? emptyState('Chưa có món muốn thử', 'Lưu món nghe kể hoặc thấy trên mạng để lần sau đi ăn.')
-      : emptyState('Chưa có món nào', 'Chụp món vừa ăn, AI điền tên và loại món, bạn chấm điểm rồi lưu.'));
+  const wish = list.filter((f) => f.wish);
+  const eaten = list.filter((f) => !f.wish);
+  const section = (title, rows) => (rows.length ? html`<section><div class="section-head"><h2>${title}</h2></div><ul class="list">${rows.map(foodRow)}</ul></section>` : '');
+  // Ít món thì nhìn là thấy, chưa cần ô tìm và bộ lọc.
+  const tools = foods.length > 5 || ui.q || ui.kind || ui.sort;
   return {
-    body: html`<div class="stack">
-      <label class="search">${icon('search', 18)}<input type="search" value="${ui.q}" placeholder="Tìm món, quán…" aria-label="Tìm món ăn" data-input="q"></label>
-      <div class="filters">
+    body: html`<div class="stack-lg">
+      ${tools ? html`<div class="toolbar"><div class="search-row"><label class="search">${icon('search', 18)}<input type="search" value="${ui.q}" placeholder="Tìm món, quán…" aria-label="Tìm món ăn" data-input="q"></label>${filterButton(ui, ui.kind || ui.sort)}</div>
+      ${filterOpen(ui, ui.kind || ui.sort) ? html`<div class="filters">
         <select aria-label="Loại món" data-change="kind"><option value="">Mọi loại món</option>${FOOD_KINDS.map((k) => html`<option value="${k.id}"${attr('selected', ui.kind === k.id)}>${k.vi}</option>`)}</select>
-        ${wish ? '' : html`<select aria-label="Sắp xếp" data-change="sort"><option value="">Mới nhất</option><option value="best"${attr('selected', ui.sort === 'best')}>Ngon nhất</option></select>`}
-      </div>
-      ${result()}
+        <select aria-label="Sắp xếp" data-change="sort"><option value="">Mới nhất</option><option value="best"${attr('selected', ui.sort === 'best')}>Ngon nhất</option></select>
+      </div>` : ''}</div>` : ''}
+      ${foods.length ? list.length ? html`${section('Muốn thử', wish)}${section('Đã ăn', eaten)}` : html`<p class="lede small">Không có món nào khớp.</p>`
+        : emptyState('Chưa có món nào', 'Chụp món vừa ăn, AI điền tên và loại món. Món nghe kể thì lưu là món muốn thử.')}
     </div>`,
     actions: {
-      add: () => openFoodForm(null, { wish }),
+      filters: () => toggleFilters(ui, ui.kind || ui.sort),
+      add: () => openFoodForm(null),
       edit: (el) => openFoodForm(store.get('foods', el.dataset.id)),
       kind: (el) => {
         ui.kind = el.value;

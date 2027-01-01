@@ -54,10 +54,7 @@ async function testSearch(cfg, name) {
 
 function loginSection(s) {
   if (s.login) {
-    return html`<section class="stack">
-      <div class="section-head"><h2>Đăng nhập</h2><span class="tag hot">đã đăng nhập</span></div>
-      <div class="btn-row"><button type="button" class="btn" data-act="logout">Đăng xuất khỏi máy này</button></div>
-    </section>`;
+    return html`<div class="plate pad line"><span><strong>Đã đăng nhập</strong></span><button type="button" class="linklike" data-act="logout">Đăng xuất</button></div>`;
   }
   return html`<section class="plate pad stack">
     <div class="section-head"><h2>Đăng nhập</h2><span class="tag">chưa đăng nhập</span></div>
@@ -82,15 +79,16 @@ function servicesSection(s) {
   if (!s.login && !needSetup()) return oldKeysNotice();
   // Đã có Tavily thì không cần Gemini nữa.
   const rows = SERVICE_ROWS.filter(([id]) => id !== 'gemini' || s.has?.gemini || !s.has?.tavily);
-  return html`<section class="stack">
-    <div class="section-head"><h2>Key trên Vercel</h2></div>
+  const on = rows.filter(([id]) => s.has?.[id]).length;
+  return html`${oldKeysNotice()}<details class="group" id="st-keys"${needSetup() ? html` open` : ''}>
+    <summary><span>Key trên Vercel<small>${s.login ? `${on}/${rows.length} dịch vụ đang chạy` : 'Cần đặt mật khẩu trước'}</small></span></summary>
+    <div class="group-body stack">
     <p class="lede small">Key nằm trong biến môi trường trên Vercel, không lưu trên máy này và không gửi về trình duyệt.</p>
     <ul class="list">${rows.map(([id, name, what, url]) => html`<li class="row">
       <span class="row-main"><span class="row-title">${name}</span><span class="row-meta">${what}${s.login && !s.has?.[id] ? html`. <a href="${url}" target="_blank" rel="noopener noreferrer">Lấy key</a>` : ''}</span><span class="row-meta"><code>${ENV[id].join(', ')}</code></span></span>
       <span class="row-end">${!s.login ? '' : s.has?.[id] ? html`<button type="button" class="btn btn-sm" data-act="test" data-id="${id}">Thử</button>` : html`<span class="tag">chưa có</span>`}</span>
     </li>`)}</ul>
-    ${oldKeysNotice()}
-    <details class="group"${needSetup() ? html` open` : ''}>
+    <details class="group inner" id="st-how"${needSetup() ? html` open` : ''}>
       <summary>Cách thêm key trên Vercel</summary>
       <ol class="guide-steps">
         <li>Mở <a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables&title=Go+to+Environment+Variables" target="_blank" rel="noopener noreferrer">trang Environment Variables</a> trên Vercel và chọn dự án của app.</li>
@@ -99,7 +97,8 @@ function servicesSection(s) {
       </ol>
       <div class="btn-row"><button type="button" class="btn btn-sm" data-act="recheck">Kiểm tra lại</button></div>
     </details>
-  </section>`;
+    </div>
+  </details>`;
 }
 
 const THEMES = [['auto', 'Theo thiết bị'], ['light', 'Sáng'], ['dark', 'Tối']];
@@ -116,22 +115,7 @@ export function view() {
     back: '#/home',
     body: html`<div class="stack-lg">
       ${loginSection(s)}
-      ${servicesSection(s)}
-
-      <section class="stack">
-        <div class="section-head"><h2>Model AI</h2></div>
-        <form class="form" data-submit="ai-save" novalidate>
-          ${field({ name: 'textModel', label: 'Model văn bản', value: saved.textModel || '', full: true, placeholder: AI_DEFAULTS.textModel, hint: 'Để trống để dùng model mặc định.' })}
-          ${field({ name: 'visionModel', label: 'Model đọc ảnh', value: saved.visionModel || '', full: true, placeholder: AI_DEFAULTS.visionModel, hint: 'Cần là model nhận được ảnh (vision).' })}
-          ${field({ name: 'speechModel', label: 'Model chuyển giọng nói thành chữ', value: saved.speechModel || '', full: true, placeholder: AI_DEFAULTS.speechModel, hint: 'Dùng cho “Kể bằng giọng nói” khi viết nhật ký.' })}
-          <div data-models class="full"></div>
-          <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu model</button>
-            ${has('ai') ? html`<button type="button" class="btn" data-act="ai-models">Xem danh sách model</button>` : ''}
-          </div>
-          <p class="hint">${AI_PRIVACY} Model trên DeepInfra thay đổi theo thời gian: nếu model mặc định báo lỗi thì chọn model khác.</p>
-        </form>
-      </section>
+      ${needSetup() ? servicesSection(s) : ''}
 
       <section class="stack">
         <div class="section-head"><h2>Giao diện</h2></div>
@@ -139,7 +123,7 @@ export function view() {
       </section>
 
       <section class="stack">
-        <div class="section-head"><h2>Nhà hoặc điểm xuất phát quen thuộc</h2></div>
+        <div class="section-head"><h2>Nhà, điểm xuất phát</h2></div>
         <p class="lede small">Dùng làm tâm cho “Đi tiếp gần đó” và điểm xuất phát của thứ tự đi. </p>
         <div class="loc-line">
           <button type="button" class="btn btn-sm" data-act="home">${icon('pin', 18)}<span>${hasPos(home) ? 'Đổi vị trí' : 'Đặt vị trí'}</span></button>
@@ -156,14 +140,29 @@ export function view() {
         </ul>
       </section>
 
-      <section class="stack">
-        <div class="section-head"><h2>Về ${APP.name}</h2></div>
-        <div class="plate pad stack small">
+      <section class="stack folds">
+      ${needSetup() ? '' : servicesSection(s)}
+      <details class="group" id="st-model"><summary><span>Model AI<small>${aiConfig(saved).textModel}</small></span></summary>
+        <form class="form" data-submit="ai-save" novalidate>
+          ${field({ name: 'textModel', label: 'Model văn bản', value: saved.textModel || '', full: true, placeholder: AI_DEFAULTS.textModel, hint: 'Để trống để dùng model mặc định.' })}
+          ${field({ name: 'visionModel', label: 'Model đọc ảnh', value: saved.visionModel || '', full: true, placeholder: AI_DEFAULTS.visionModel, hint: 'Cần là model nhận được ảnh (vision).' })}
+          ${field({ name: 'speechModel', label: 'Model chuyển giọng nói thành chữ', value: saved.speechModel || '', full: true, placeholder: AI_DEFAULTS.speechModel, hint: 'Dùng cho “Kể bằng giọng nói” khi viết nhật ký.' })}
+          <div data-models class="full"></div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary">Lưu model</button>
+            ${has('ai') ? html`<button type="button" class="btn" data-act="ai-models">Xem danh sách model</button>` : ''}
+          </div>
+          <p class="hint">${AI_PRIVACY} Model trên DeepInfra thay đổi theo thời gian: nếu model mặc định báo lỗi thì chọn model khác.</p>
+        </form>
+      </details>
+      <details class="group" id="st-about"><summary>Về ${APP.name}</summary>
+        <div class="group-body stack small">
           <p>${APP.name} (${APP.ja}) là sổ tay du lịch Nhật Bản của riêng bạn, dùng được khi không có mạng.</p>
           <p>Bản đồ: Leaflet (BSD-2-Clause), MapLibre GL (BSD-3-Clause), nền bản đồ OpenFreeMap © OpenMapTiles © OpenStreetMap contributors, dự phòng GSI Japan. Tra cứu địa danh: Nominatim (OpenStreetMap).
             Thời tiết: Open-Meteo. Tính đường và giá vé: NAVITIME. Phông chữ: Be Vietnam Pro (SIL OFL 1.1).</p>
           <p>Giờ mở cửa, phí và lịch phát goshuin có thể thay đổi: hãy xem trang chính thức của từng nơi trước khi đi.</p>
         </div>
+      </details>
       </section>
     </div>`,
     actions: {

@@ -27,9 +27,9 @@ Lần đầu mở, bấm **Xem thử với dữ liệu mẫu** để xem ứng d
 | **Đã đến** | Ghi nơi vừa đến bằng vị trí hiện tại, bằng ảnh hoặc bằng goshuin; gợi ý nơi chưa đi ở gần đó để đi tiếp |
 | **Goshuin** | Album các dấu đã nhận, AI đọc tên chùa và ngày từ ảnh; danh sách chùa và đền, lọc được nơi đã đến mà chưa có goshuin |
 | **Kế hoạch** | AI lên tour một đến bảy ngày dựa vào kết quả tìm web và thời tiết; sắp thứ tự đi trong ngày nhanh nhất hoặc rẻ nhất; tra giá vé tàu và cách đi trùng đoạn vé tháng (定期券); dự báo mưa, tuyết các vùng định đi; lịch trình và chi phí từng chuyến |
-| **Bản đồ** | Nơi đã đến, muốn đi, thứ tự đi đang xếp, và bản đồ ô 47 tỉnh. Mọi nhãn trên bản đồ là romaji hoặc tiếng Anh |
+| **Bản đồ** (mở từ Đã đến) | Nơi đã đến, muốn đi, thứ tự đi đang xếp, và bản đồ ô 47 tỉnh. Mọi nhãn trên bản đồ là romaji hoặc tiếng Anh |
 | **Nhật ký** | Nhật ký từng ngày và món ngon; AI viết từ ghi chép có sẵn, sửa câu chữ, nhận ra món từ ảnh, chuyển lời kể thành chữ |
-| **Tổng kết** | Theo tháng hoặc năm: nơi đã đến, nơi đi nhiều lần, chi tiêu, ngân sách; phát hiện nơi bị nhập trùng và gộp lại |
+| **Tổng kết** (mở từ Nhật ký) | Theo tháng hoặc năm: nơi đã đến, nơi đi nhiều lần, chi tiêu, ngân sách; phát hiện nơi bị nhập trùng và gộp lại |
 
 **Hỏi AI** (nút tròn lớn giữa thanh dưới) đọc được mọi dữ liệu trong sổ và tự làm theo lời bạn: thêm, sửa, xoá, gộp nơi trùng, lên chuyến đi, viết nhật ký, xếp thứ tự đi, tìm web, tra vé tàu, xem thời tiết. Gửi được tối đa 12 ảnh một lần, kể cả một ảnh có nhiều dấu goshuin. Mỗi lượt có nút **Hoàn tác**; xoá thì luôn hỏi lại.
 

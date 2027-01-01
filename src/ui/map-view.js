@@ -45,15 +45,16 @@ export function view() {
 
   return {
     title: 'Bản đồ',
-    tab: 'map',
+    tab: 'home',
+    back: '#/home',
     body: html`<div class="stack-lg">
       <section class="stack">
         <div class="seg" role="group" aria-label="Hiện nơi nào">${SHOW.map(([v, l]) => html`<button type="button" data-act="show" data-v="${v}" aria-pressed="${String(ui.show === v)}">${l}</button>`)}</div>
         ${db.places.length ? html`<div class="map" id="mv-map" aria-label="Bản đồ các địa điểm"></div>` : emptyState('Chưa có gì trên bản đồ', 'Thêm địa điểm ở mục Đã đến, ghim sẽ hiện ở đây.')}
         <div class="btn-row">
           <button type="button" class="btn btn-sm" data-act="me">${icon('locate', 18)}<span>Vị trí của tôi</span></button>
-          <button type="button" class="btn btn-sm" data-act="fit">Xem tất cả ghim</button>
-          <a class="btn btn-sm" href="#/planner">${icon('route', 18)}<span>Thứ tự đi${route.length ? ` (${route.length} điểm)` : ''}</span></a>
+          <button type="button" class="btn btn-sm" data-act="fit">Mọi ghim</button>
+          ${route.length ? html`<a class="btn btn-sm" href="#/planner">${icon('route', 18)}<span>Thứ tự đi (${route.length} điểm)</span></a>` : ''}
         </div>
         ${noRomaji.length ? html`<div class="notice stack"><p>${noRomaji.length} nơi mới có tên chữ Hán nên ghim chưa ghi được romaji.</p>
           <button type="button" class="btn btn-sm" data-act="readings">${icon('spark', 18)}<span>Nhờ AI ghi romaji</span></button></div>` : ''}

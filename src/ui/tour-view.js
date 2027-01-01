@@ -10,7 +10,7 @@ import { ENTRY_TYPES } from '../lib/timeline.js';
 import { buildIndex } from '../lib/stats.js';
 import { tourQuestion, tourQueries, tourPrompt, tourResult } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
-import { field, readForm, formError, toast, busy, rerender, scrollAfterRender } from './core.js';
+import { field, readForm, formError, toast, busy, rerender, scrollAfterRender, more } from './core.js';
 import { needAi, askJson } from './ai-ui.js';
 import { searchOn, webSearch, sourcesBlock, noSearch, getPass, weatherFor, weatherLines, prefSpot, placeSpot, locatePlaces } from './tools.js';
 
@@ -130,13 +130,15 @@ export function view() {
     body: html`<div class="stack-lg">
       ${searchOn() ? '' : noSearch()}
       <form class="form" data-submit="go" novalidate>
-        ${field({ name: 'startDate', label: 'Đi từ ngày', type: 'date', value: f.startDate, required: true })}
-        ${field({ name: 'days', label: 'Mấy ngày', type: 'select', value: f.days, numeric: true, options: [1, 2, 3, 4, 5, 6, 7].map((n) => [n, `${n} ngày`]) })}
-        ${field({ name: 'origin', label: 'Xuất phát từ', value: f.origin, lang: 'ja', placeholder: '横浜' })}
+        ${field({ name: 'startDate', half: true, label: 'Đi từ ngày', type: 'date', value: f.startDate, required: true })}
+        ${field({ name: 'days', half: true, label: 'Mấy ngày', type: 'select', value: f.days, numeric: true, options: [1, 2, 3, 4, 5, 6, 7].map((n) => [n, `${n} ngày`]) })}
         ${field({ name: 'area', label: 'Muốn đến', value: f.area, placeholder: 'Nikkō, Kyoto… bỏ trống để AI chọn' })}
-        ${field({ name: 'budget', label: 'Ngân sách', type: 'number', value: f.budget, suffix: 'yên', min: 0, step: 1000, inputmode: 'numeric' })}
         ${field({ name: 'wish', label: 'Bạn thích gì', type: 'textarea', rows: 2, value: f.wish, full: true, placeholder: 'Ví dụ: chùa yên tĩnh có goshuin, ngắm tuyết, ăn hải sản, không đi bộ nhiều' })}
+        ${more('Nơi xuất phát, ngân sách', html`
+        ${field({ name: 'origin', label: 'Xuất phát từ', value: f.origin, lang: 'ja', placeholder: '横浜' })}
+        ${field({ name: 'budget', label: 'Ngân sách', type: 'number', value: f.budget, suffix: 'yên', min: 0, step: 1000, inputmode: 'numeric' })}
         <label class="check full"><input type="checkbox" name="again" data-kind="bool"${attr('checked', f.again)}><span>Có thể đi lại nơi đã đến</span></label>
+        `, { id: 'tour-more' })}
         <div class="btn-row"><button type="submit" class="btn btn-primary grow"${attr('disabled', !!state.status)}>${icon('spark', 18)}<span>Lên tour</span></button></div>
         <p class="lede small full" data-tour-status aria-live="polite">${state.status}</p>
       </form>

@@ -130,12 +130,10 @@ export function nearbyView() {
     body: html`<div class="stack-lg">
       <div class="plate pad stack">
         <p>${near.center ? html`Quanh <strong>${near.label}</strong>, bán kính ${near.km} km.` : 'Chọn điểm làm tâm để tìm nơi chưa đi ở xung quanh.'}</p>
-        <div class="btn-row">
+        <div class="filters">
           <button type="button" class="btn btn-sm" data-act="here">${icon('locate', 18)}<span>Vị trí hiện tại</span></button>
           ${hasPos(home) ? html`<button type="button" class="btn btn-sm" data-act="home">${icon('home', 18)}<span>${home.label || 'Nhà'}</span></button>` : ''}
-          <button type="button" class="btn btn-sm" data-act="place">${icon('pin', 18)}<span>Quanh một địa điểm</span></button>
-        </div>
-        <div class="filters">
+          <button type="button" class="btn btn-sm" data-act="place">${icon('pin', 18)}<span>Địa điểm khác</span></button>
           <select aria-label="Bán kính" data-change="km">${RADII.map((r) => html`<option value="${r}"${near.km === r ? raw(' selected') : ''}>Trong ${r} km</option>`)}</select>
         </div>
       </div>
@@ -250,17 +248,6 @@ export function view() {
     ['place', plan.startKind === 'place' && plan.startPos?.label ? `Từ ${plan.startPos.label}` : 'Từ một địa điểm…']];
 
   const body = html`<div class="stack-lg">
-    <div class="plate pad">
-      <form class="form" data-change="settings">
-        ${field({ name: 'date', label: 'Ngày đi', type: 'date', value: plan.date })}
-        ${field({ name: 'startTime', label: 'Giờ xuất phát', type: 'time', value: plan.startTime })}
-        ${field({ name: 'mode', label: 'Di chuyển bằng', type: 'select', value: plan.mode, options: TRAVEL_MODES.map((m) => [m.id, m.vi]) })}
-        ${field({ name: 'startKind', label: 'Xuất phát', type: 'select', value: plan.startKind, options: startOptions })}
-        ${field({ name: 'goal', label: 'Ưu tiên', type: 'select', value: opts.goal, options: [['time', 'Nhanh nhất'], ['money', 'Tốn ít tiền tàu nhất']] })}
-        ${field({ name: 'returnToStart', label: 'Quay về điểm xuất phát', type: 'checkbox', value: plan.returnToStart, full: true })}
-      </form>
-    </div>
-
     <section>
       <div class="section-head"><h2>Các điểm dừng (${plan.stops.length})</h2>${plan.stops.length ? html`<button type="button" class="linklike" data-act="clear">Xoá hết</button>` : ''}</div>
       ${resolved.length ? html`<ol class="list strip">
@@ -280,9 +267,9 @@ export function view() {
               ${r?.fare?.via ? html`<span class="row-meta">Dùng vé tháng từ ga ${r.fare.via.enter.name} tới ga ${r.fare.via.exit.name}</span>` : ''}
               ${stop.hours ? html`<span class="row-meta">${stop.hours}</span>` : ''}
               ${r?.late ? html`<span class="late">Đến lúc ${minToHm(r.begin)}, trễ ${fmtDuration(r.lateBy)} so với giờ nhận goshuin.</span>` : ''}
-              <span class="loc-line">
+              <span class="loc-line" style="flex-wrap:nowrap">
                 <label class="small muted" for="stay-${i}">Ở lại</label>
-                <input id="stay-${i}" type="number" min="0" max="600" step="5" inputmode="numeric" value="${stop.stay}" data-change="stay" data-key="${entry.key}" style="width:84px;min-height:36px;padding:4px 8px" aria-label="Số phút ở lại ${stop.name}">
+                <input id="stay-${i}" type="number" min="0" max="600" step="5" inputmode="numeric" value="${stop.stay}" data-change="stay" data-key="${entry.key}" style="width:64px;min-height:36px;padding:4px 8px" aria-label="Số phút ở lại ${stop.name}">
                 <span class="small muted">phút</span>
               </span>
             </span>
@@ -296,10 +283,22 @@ export function view() {
         ${result && opts.returnToStart ? html`<li class="row strip-item" style="--c:var(--line-strong)"><span class="badge off">${icon('flag', 18)}</span><span class="row-main"><span class="row-title">Về ${start.label || 'điểm xuất phát'}</span><span class="row-meta">${joinText([`đi ${fmtDuration(result.back)}`, legFareText(result.backFare), `đến ${minToHm(result.endMin)}`], ' / ')}</span></span></li>` : ''}
       </ol>` : emptyState('Chưa có điểm dừng nào', 'Thêm những nơi bạn định ghé trong ngày, rồi để app sắp thứ tự.')}
       <div class="btn-row" style="margin-top:12px">
-        <button type="button" class="btn grow" data-act="add">${icon('plus', 18)}<span>Thêm điểm</span></button>
-        <button type="button" class="btn btn-primary grow" data-act="optimize"${usable.length < 2 ? raw(' disabled') : ''}>${icon('route', 18)}<span>Sắp thứ tự tốt nhất</span></button>
+        <button type="button" class="btn grow${usable.length < 2 ? ' btn-primary' : ''}" data-act="add">${icon('plus', 18)}<span>Thêm điểm</span></button>
+        ${usable.length < 2 ? '' : html`<button type="button" class="btn btn-primary grow" data-act="optimize">${icon('route', 18)}<span>Sắp thứ tự tốt nhất</span></button>`}
       </div>
     </section>
+
+    <details class="group" id="pl-opts">
+      <summary><span>Cách đi<small>${joinText([fmtDate(plan.date), `từ ${plan.startTime}`, mode.vi.toLowerCase(), opts.goal === 'money' ? 'rẻ nhất' : 'nhanh nhất'], ', ')}</small></span></summary>
+      <form class="form" data-change="settings">
+        ${field({ name: 'date', half: true, label: 'Ngày đi', type: 'date', value: plan.date })}
+        ${field({ name: 'startTime', half: true, label: 'Giờ xuất phát', type: 'time', value: plan.startTime })}
+        ${field({ name: 'mode', half: true, label: 'Di chuyển bằng', type: 'select', value: plan.mode, options: TRAVEL_MODES.map((m) => [m.id, m.vi]) })}
+        ${field({ name: 'goal', half: true, label: 'Ưu tiên', type: 'select', value: opts.goal, options: [['time', 'Nhanh nhất'], ['money', 'Tốn ít tiền tàu nhất']] })}
+        ${field({ name: 'startKind', label: 'Xuất phát', type: 'select', value: plan.startKind, options: startOptions })}
+        ${field({ name: 'returnToStart', label: 'Quay về điểm xuất phát', type: 'checkbox', value: plan.returnToStart, full: true })}
+      </form>
+    </details>
 
     ${usable.length ? html`<div class="map" data-plan-map aria-label="Thứ tự đi trên bản đồ"></div>` : ''}
 

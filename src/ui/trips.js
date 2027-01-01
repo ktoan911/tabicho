@@ -12,7 +12,7 @@ import { planTab, costTab, wishSkipped } from './trip-plan.js';
 import { diaryPrompt, receiptPrompt, receiptResult } from '../lib/ai-prompts.js';
 import { importImage, toDataUrl } from '../lib/image.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, chooseDialog, emptyState, photoImg, viewPhoto, saveFile, copyText } from './core.js';
+import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, chooseDialog, emptyState, photoImg, viewPhoto, saveFile, copyText, more } from './core.js';
 import { catBadge, pickPlace } from './widgets.js';
 import { openVisitForm, quickCreatePlace } from './place-form.js';
 import { aiButton, needAi, askText, askJson } from './ai-ui.js';
@@ -37,12 +37,14 @@ export function openTripForm(trip = null, preset = {}) {
     tall: true,
     body: html`<form class="form" data-submit="save" novalidate>
       ${field({ name: 'name', label: 'Tên chuyến đi', value: t.name, required: true, full: true, placeholder: 'Ví dụ: Kyoto mùa lá đỏ' })}
-      ${field({ name: 'startDate', label: 'Từ ngày', type: 'date', value: t.startDate, required: true })}
-      ${field({ name: 'endDate', label: 'Đến ngày', type: 'date', value: t.endDate })}
+      ${field({ name: 'startDate', half: true, label: 'Từ ngày', type: 'date', value: t.startDate, required: true })}
+      ${field({ name: 'endDate', half: true, label: 'Đến ngày', type: 'date', value: t.endDate })}
       ${field({ name: 'budget', label: 'Ngân sách', type: 'number', value: t.budget, suffix: 'yên', min: 0, step: 1000, inputmode: 'numeric', hint: 'App báo khi chi tới 80% và khi vượt.' })}
+      ${more('Tàu cuối, ghi chú, nhật ký', html`
       ${field({ name: 'lastTrain', label: 'Chuyến tàu cuối về nhà', type: 'time', value: t.lastTrain, hint: 'Lịch trình sẽ cảnh báo nếu kết thúc muộn hơn giờ này.' })}
       ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: t.notes, full: true, rows: 2 })}
       ${field({ name: 'diary', label: 'Nhật ký', type: 'textarea', value: t.diary, full: true, rows: 6, hint: 'Tự viết, hoặc nhờ AI viết từ ghi chép các điểm dừng trong trang chuyến đi.' })}
+      `, { open: !isNew && !!(t.lastTrain || t.notes || t.diary) })}
       <div class="btn-row end">
         ${isNew ? '' : html`<button type="button" class="btn btn-danger" data-act="delete">${icon('trash', 18)}<span>Xoá</span></button><span class="grow"></span>`}
         <button type="button" class="btn" data-act="close-sheet">Huỷ</button>
@@ -174,7 +176,7 @@ export function listView() {
     title: 'Kế hoạch',
     tab: 'trips',
     body: html`<div class="stack-lg">
-      <nav class="quick two" aria-label="Công cụ lên kế hoạch">${TOOLS.map(([href, ic, label, color]) => html`<a class="btn" href="${href}"><span class="ic ${color}">${icon(ic, 22)}</span><span>${label}</span></a>`)}</nav>
+      <nav class="tools" aria-label="Công cụ lên kế hoạch">${TOOLS.map(([href, ic, label, color]) => html`<a class="btn" href="${href}"><span class="ic ${color}">${icon(ic, 22)}</span><span>${label}</span></a>`)}</nav>
       ${coming.length ? html`<section><div class="section-head"><h2>Sắp đi</h2></div><ul class="list">${coming.map(row)}</ul></section>` : ''}
       ${past.length ? html`<section><div class="section-head"><h2>Đã đi</h2></div><ul class="list">${past.map(row)}</ul></section>` : ''}
       ${all.length ? '' : emptyState('Chưa có chuyến đi nào', 'Nhờ AI lên tour cho mấy ngày tới, hoặc tự tạo một chuyến rồi xếp lịch.')}
@@ -247,13 +249,18 @@ function memoTab(trip, d) {
   const p = sum.punctuality;
 
   const body = html`<div class="stack-lg">
+    <section>
+      <div class="section-head"><h2>Nhật ký</h2></div>
+      ${trip.diary ? html`<div class="plate pad" style="white-space:pre-line">${trip.diary}</div>` : html`<p class="lede small">Chưa có nhật ký cho chuyến này.</p>`}
+      <div class="btn-row" style="margin-top:10px">${aiButton('diary', trip.diary ? 'Nhờ AI viết lại' : 'Nhờ AI viết từ ghi chép')}
+        <button type="button" class="btn btn-sm" data-act="voice">${icon('chat', 18)}<span>Kể bằng giọng nói</span></button></div>
+    </section>
+
     <section class="stack">
       <div class="section-head"><h2>${ended ? 'Tổng kết chuyến đi' : 'Chuyến đi tới giờ'}</h2></div>
       <div class="stat-grid">
-        <div class="stat"><div class="v num">${sum.days}</div><div class="l">ngày</div></div>
         <div class="stat"><div class="v num">${sum.places}</div><div class="l">địa điểm${sum.newPlaces ? `, ${sum.newPlaces} nơi mới` : ''}</div></div>
         <div class="stat"><div class="v num">${String(sum.km).replace('.', ',')}<small> km</small></div><div class="l">giữa các điểm (đường chim bay)</div></div>
-        <div class="stat"><div class="v num">${sum.spent ? fmtYen(sum.spent) : '¥0'}</div><div class="l">${sum.budget ? `trên ngân sách ${fmtYen(sum.budget)}` : 'tổng chi'}</div></div>
       </div>
       ${sum.newPrefs.length ? html`<p>Lần đầu đặt chân tới ${joinText(sum.newPrefs.map(prefName))}.</p>` : ''}
       ${sum.best ? html`<p>Nơi bạn chấm điểm cao nhất: <a href="#/places/${sum.best.placeId}">${sum.best.name}</a>.</p>` : ''}
@@ -276,13 +283,6 @@ function memoTab(trip, d) {
       <div class="section-head"><h2>Chuyện đáng nhớ</h2></div>
       <ul class="list">${moments.map((m) => html`<li class="row"><span class="badge off">記</span><span class="row-main"><span class="row-title">${m.title}</span><span class="row-meta" style="white-space:pre-line">${joinText([joinText([fmtDate(m.date), m.start], ' '), m.note], '\n')}</span></span></li>`)}</ul>
     </section>` : ''}
-
-    <section>
-      <div class="section-head"><h2>Nhật ký</h2></div>
-      ${trip.diary ? html`<div class="plate pad" style="white-space:pre-line">${trip.diary}</div>` : html`<p class="lede small">Chưa có nhật ký cho chuyến này.</p>`}
-      <div class="btn-row" style="margin-top:10px">${aiButton('diary', trip.diary ? 'Nhờ AI viết lại' : 'Nhờ AI viết từ ghi chép')}
-        <button type="button" class="btn btn-sm" data-act="voice">${icon('chat', 18)}<span>Kể bằng giọng nói</span></button></div>
-    </section>
   </div>`;
 
   return {
@@ -398,14 +398,14 @@ export function detailView({ id }, query = {}) {
         <p class="sign-sub">${joinText([`${tripLength(trip)} ngày`, upcoming ? `còn ${diffDays(now, trip.startDate)} ngày nữa` : `${d.visits.length} điểm dừng`, d.total ? `tổng chi ${fmtYen(d.total)}` : ''], ' / ')}</p>
       </div>
     </div>
-    ${trip.notes ? html`<p style="white-space:pre-line">${trip.notes}</p>` : ''}
-    ${budget.level === 'over' || budget.level === 'warn' ? html`<p class="notice">${budget.level === 'over' ? `Đã vượt ngân sách ${fmtYen(-budget.left)}.` : `Đã chi ${budget.pct}% ngân sách, còn ${fmtYen(budget.left)}.`} <a href="#/trips/${trip.id}?tab=cost"><strong>Xem chi phí</strong></a></p>` : ''}
+    ${trip.notes && active === 'plan' ? html`<details class="group" id="tr-notes"><summary>Ghi chú của chuyến</summary><div class="group-body pre">${trip.notes}</div></details>` : ''}
+    ${active !== 'cost' && end >= now && (budget.level === 'over' || budget.level === 'warn') ? html`<p class="notice">${budget.level === 'over' ? `Đã vượt ngân sách ${fmtYen(-budget.left)}.` : `Đã chi ${budget.pct}% ngân sách, còn ${fmtYen(budget.left)}.`} <a href="#/trips/${trip.id}?tab=cost"><strong>Xem chi phí</strong></a></p>` : ''}
     <nav class="tabs" aria-label="Các phần của chuyến đi">${TABS.map(([t, label]) => html`<a href="#/trips/${trip.id}?tab=${t}"${t === active ? html` aria-current="true"` : ''}>${label}</a>`)}</nav>
     ${tab.body}
   </div>`;
 
   return {
-    title: trip.name,
+    title: 'Chuyến đi',
     tab: 'trips',
     back: '#/trips',
     top: html`<button type="button" class="icon-btn" data-act="share" aria-label="Chia sẻ chuyến đi">${icon('share')}</button><button type="button" class="icon-btn" data-act="edit" aria-label="Sửa chuyến đi">${icon('edit')}</button>`,

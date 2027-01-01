@@ -7,8 +7,8 @@ import { today, isYmd, fmtDate, yearOf } from '../lib/dates.js';
 import { matches, fmtYen } from '../lib/text.js';
 import { goshuinPrompt, goshuinResult } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, photoImg, viewPhoto, emptyState, rerender, hydratePhotos } from './core.js';
-import { createPhotoPicker, placeField, wirePlaceField, placeRow } from './widgets.js';
+import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, photoImg, viewPhoto, emptyState, rerender, hydratePhotos, more } from './core.js';
+import { createPhotoPicker, placeField, wirePlaceField, placeRow, filterButton, filterOpen, toggleFilters } from './widgets.js';
 import { quickCreatePlace, openPlaceForm } from './place-form.js';
 import { aiButton, needAi, askJson, photoDataUrl } from './ai-ui.js';
 
@@ -104,17 +104,19 @@ export function openItemForm(item = null, preset = {}) {
         ${aiButton('ai-read', 'Đọc goshuin từ ảnh bằng AI')}
         <div data-ai-out class="stack" style="margin-top:8px"></div>
       </div>
-      ${field({ name: 'kind', label: 'Loại', type: 'select', value: it.kind, options: kinds.map((k) => [k.id, k.ja ? `${k.name} (${k.ja})` : k.name]), full: true })}
       ${placeField({ placeId: it.placeId, placeName: it.placeName, label: 'Nơi nhận' })}
-      ${field({ name: 'date', label: 'Ngày nhận', type: 'date', value: it.date, required: true, max: today() })}
-      ${field({ name: 'fee', label: 'Phí', type: 'number', value: it.fee, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric' })}
+      ${field({ name: 'date', half: true, label: 'Ngày nhận', type: 'date', value: it.date, required: true, max: today() })}
+      ${field({ name: 'fee', half: true, label: 'Phí', type: 'number', value: it.fee, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric' })}
+      ${isNew ? field({ name: 'alsoVisit', label: 'Ghi luôn một lượt ghé nơi này vào ngày đó', type: 'checkbox', value: true, full: true }) : ''}
+      ${more('Loại dấu, nội dung, ghi chú', html`
+      ${field({ name: 'kind', label: 'Loại', type: 'select', value: it.kind, options: kinds.map((k) => [k.id, k.ja ? `${k.name} (${k.ja})` : k.name]), full: true })}
       ${field({ name: 'title', label: 'Tên hoặc nội dung chính', value: it.title, full: true, placeholder: 'Ví dụ: 大悲閣, bản mùa thu', lang: 'ja' })}
       ${goshuinOnly(html`
         ${field({ name: 'written', label: 'Cách viết', type: 'select', value: it.written || '', options: [['', 'Chưa rõ'], ...WRITTEN.map((w) => [w.id, `${w.vi} (${w.ja})`])] })}
         ${field({ name: 'limitedType', label: 'Loại giới hạn', type: 'select', value: it.limited ? it.limitedType || 'other' : '', options: [['', 'Bản thường'], ...LIMITED_TYPES.map((l) => [l.id, `${l.vi} (${l.ja})`])] })}
       `)}
       ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: it.notes, full: true, rows: 3 })}
-      ${isNew ? field({ name: 'alsoVisit', label: 'Ghi luôn một lượt ghé nơi này vào ngày đó', type: 'checkbox', value: true, full: true, hint: 'Bỏ qua nếu ngày đó đã có lượt ghé.' }) : ''}
+      `, { open: it.kind !== 'goshuin' || (!isNew && !!(it.title || it.written || it.limited || it.notes)) })}
       <div class="btn-row end">
         <button type="button" class="btn" data-act="close-sheet">Huỷ</button>
         <button type="submit" class="btn btn-primary">Lưu</button>
@@ -264,6 +266,7 @@ function templeResult() {
 export function goshuinView() {
   const all = store.all('items');
   const temple = ui.show === 'temples';
+  const active = ui.faith || (temple ? ui.need : ui.year || ui.kind);
   const draw = temple ? templeResult : result;
   const years = [...new Set(all.map((it) => yearOf(it.date)).filter(Boolean))].sort((a, b) => b - a);
   const kinds = [...new Set(all.map((it) => it.kind))].map(kindOf);
@@ -274,17 +277,18 @@ export function goshuinView() {
     body: html`<div class="stack">
       <div class="seg" role="group" aria-label="Xem">${[['album', 'Goshuin'], ['temples', 'Chùa và đền']].map(([v, l]) => html`<button type="button" data-act="show" data-v="${v}" aria-pressed="${String(ui.show === v)}">${l}</button>`)}</div>
       <div class="toolbar">
-        <div class="search">${icon('search')}<input type="search" value="${ui.q}" placeholder="${temple ? 'Tìm chùa, đền…' : 'Tìm theo nơi nhận, nội dung…'}" aria-label="${temple ? 'Tìm chùa, đền' : 'Tìm goshuin'}" data-input="q" autocomplete="off"></div>
-        <div class="filters">
+        <div class="search-row"><div class="search">${icon('search')}<input type="search" value="${ui.q}" placeholder="${temple ? 'Tìm chùa, đền…' : 'Tìm theo nơi nhận, nội dung…'}" aria-label="${temple ? 'Tìm chùa, đền' : 'Tìm goshuin'}" data-input="q" autocomplete="off"></div>${filterButton(ui, active)}</div>
+        ${filterOpen(ui, active) ? html`<div class="filters">
           ${temple ? sel('need', [['', 'Tất cả'], ...Object.entries(NEED)], 'Tình trạng') : sel('year', [['', 'Mọi năm'], ...years.map((y) => [y, y])], 'Năm')}
           ${sel('faith', [['', 'Chùa và đền'], ['temple', 'Chỉ chùa'], ['shrine', 'Chỉ đền']], 'Chùa hay đền')}
           ${!temple && kinds.length > 1 ? sel('kind', [['', 'Mọi loại dấu'], ...kinds.map((k) => [k.id, k.name])], 'Loại') : ''}
-        </div>
+        </div>` : ''}
       </div>
       <div id="it-result" class="stack">${draw()}</div>
     </div>
     <button type="button" class="fab" data-act="${temple ? 'add-temple' : 'add'}">${icon('plus')}<span>${temple ? 'Chùa, đền' : 'Goshuin'}</span></button>`,
     actions: {
+      filters: () => toggleFilters(ui, active),
       q: (el) => {
         ui.q = el.value;
         $('#it-result').innerHTML = draw().s;

@@ -324,6 +324,11 @@ const pickLocationBySearch = async (query, resultIndex = 0) => {
   await s.locator('[data-act=result]').nth(resultIndex).click();
   await s.locator('[data-act=use]').click();
 };
+// Các ô ít dùng nằm trong phần gập: mở ra như người dùng bấm.
+const unfold = async (scope = '.sheet-layer.open') => {
+  for (const el of await page.locator(`${scope} details.group:not([open]) > summary`).elementHandles()) if (await el.isVisible()) await el.click();
+  for (const el of await page.locator(`${scope} details.group:not([open]) > summary:visible`).elementHandles()) await el.click(); // phần gập nằm trong phần gập
+};
 const choosePlace = async (query) => {
   const s = sheet();
   await s.locator('#pp-q').fill(query);
@@ -343,6 +348,8 @@ try {
     await page.click('[data-act="add-place"]');
     const s = sheet();
     await s.locator('[name=name]').fill('清水寺');
+    await shot('02a-place-form-short');
+    await unfold();
     await s.locator('[name=reading]').fill('Kiyomizu-dera');
     await s.locator('[name=alias]').fill('Chùa Thanh Thuỷ');
     await s.locator('[data-act=locate]').click();
@@ -371,6 +378,7 @@ try {
     await expectToast(/Đã lấy ngày chụp 03\/11\/2025 từ ảnh/);
     assert.equal(await s.locator('[name=date]').inputValue(), '2025-11-03');
     assert.equal(await s.locator('[name=time]').inputValue(), '14:25');
+    await unfold();
     await s.locator('[name=companions]').fill('Lan, Minh');
     await s.locator('[name=cost]').fill('500');
     await s.locator('[name=notes]').fill('Lá đỏ rất đẹp.\nĐông người.');
@@ -405,6 +413,7 @@ try {
     const s = sheet();
     const evil = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>';
     await s.locator('[name=name]').fill(evil);
+    await unfold();
     await s.locator('input[name=status][value=wish]').check();
     await s.locator('[name=notes]').fill('<b>đậm</b>');
     await s.locator('[name=tags]').fill('"><svg onload=window.__xss=3>');
@@ -447,13 +456,13 @@ try {
     await s.locator('[name=category]').selectOption('shrine');
     await s.locator('[data-act=locate]').click();
     await pickLocationBySearch('八坂神社');
+    await unfold();
     await s.locator('[name=g_close]').fill('09:20');
     await s.locator('[name=visitDate]').fill('2026-04-04');
     await s.locator('button[type=submit]').click();
     await noSheet();
     await page.waitForSelector('.sign-name');
     assert.equal(await text('.sign-name'), '八坂神社');
-    assert.match(await text('.sign-adj'), /清水寺/); // "ga liền kề" theo thứ tự lần đầu đến
   });
 
   await step('Bản đồ: ghim, bộ lọc, 47 tỉnh', async () => {
@@ -471,16 +480,17 @@ try {
     await shot('03-map');
   });
 
-  await step('Goshuin: thêm từ trang chủ, xem trong album', async () => {
-    await go('#/home');
+  await step('Goshuin: thêm, xem trong album', async () => {
+    await go('#/goshuin');
     const visits = await count('visits');
-    await page.click('[data-act=goshuin]');
+    await page.click('.fab');
     const s = sheet();
     await s.locator('input[type=file]').setInputFiles(await makeJpeg(page, { label: 'GOSHUIN' }));
     await page.waitForFunction(() => document.querySelectorAll('.sheet .photo-picker .thumb').length === 1);
     await s.locator('[data-place-choose]').click();
     await choosePlace('kiyomizu');
     await settle();
+    await unfold();
     await sheet().locator('[name=title]').fill('大悲閣');
     await sheet().locator('[name=fee]').fill('500');
     await sheet().locator('button[type=submit]').click();
@@ -497,6 +507,7 @@ try {
 
   await step('Xếp lộ trình: cảnh báo trễ giờ goshuin và sắp lại thứ tự', async () => {
     await go('#/planner');
+    await unfold('main');
     await page.selectOption('[name=mode]', 'walk');
     await settle();
     await page.fill('[name=startTime]', '08:45');
@@ -667,6 +678,7 @@ try {
 
   await step('AI: thử kết nối, danh sách model', async () => {
     await go('#/settings');
+    await unfold('main');
     await page.click('[data-act=test][data-id=ai]');
     await expectToast(/DeepInfra chạy tốt/);
     assert.equal(aiCalls.at(-1).auth, 'Bearer sk-test-123');
@@ -835,6 +847,7 @@ try {
     await s.locator('[name=startDate]').fill(R2.in10);
     await s.locator('[name=endDate]').fill(R2.in11);
     await s.locator('[name=budget]').fill('20000');
+    await unfold();
     await s.locator('[name=lastTrain]').fill('21:00');
     await s.locator('button[type=submit]').click();
     await noSheet();
@@ -903,9 +916,11 @@ try {
     await addExpense(9000, 'Khách sạn');
     assert.doesNotMatch(await mainText(), /Đã chi \d+% ngân sách/);
     await addExpense(8000, 'Ăn tối');
-    assert.match(await mainText(), /Đã chi 85% ngân sách, còn ¥3\.000/);
+    const onPlan = async (re) => { await page.click('.tabs a[href$="tab=plan"]'); await page.waitForFunction((x) => new RegExp(x).test(document.querySelector('main .notice')?.textContent || ''), re.source); await page.click('.tabs a[href$="tab=cost"]'); await page.waitForSelector('[data-act=add-expense]'); };
+    assert.match(await mainText(), /85%[\s\S]*Chỉ còn ¥3\.000/);
+    await onPlan(/Đã chi 85% ngân sách, còn ¥3\.000/);
     await addExpense(3500, 'Taxi');
-    assert.match(await mainText(), /Đã vượt ngân sách ¥500/);
+    await onPlan(/Đã vượt ngân sách ¥500/);
     await go('#/trips');
     assert.match(await mainText(), /Nara cuối tuần[\s\S]*Vượt ngân sách[\s\S]*còn 10 ngày/);
     await shot('15-trip-cost');
@@ -996,16 +1011,18 @@ try {
     await noSheet();
     assert.match(await mainText(), /味噌ラーメン[\s\S]*¥980/);
     await shot('18-food');
-    await page.click('.tabs a[href$="t=wish"]');
-    await page.waitForFunction(() => /t=wish/.test(location.hash));
-    await settle();
     await page.click('.fab');
     s = sheet();
     await s.locator('[name=name]').fill('たこ焼き');
-    assert.equal(await s.locator('[name=wish]').isChecked(), true);
+    await s.locator('[name=wish]').check({ force: true });
     await s.locator('button[type=submit]').click();
     await noSheet();
-    assert.match(await mainText(), /たこ焼き/);
+    assert.match(await mainText(), /Muốn thử[\s\S]*たこ焼き[\s\S]*Đã ăn[\s\S]*味噌ラーメン/);
+    await shot('18b-food-wish');
+    await go('#/diary');
+    await page.click('main a[href="#/summary"]');
+    await page.waitForSelector('.stat-grid');
+    assert.match(await text('#tabbar [aria-current]'), /Nhật ký/);
     assert.equal(await count('foods'), 2);
   });
 
@@ -1036,6 +1053,8 @@ try {
     const addEnv = async (...names) => {
       setEnv(names);
       await page.reload();
+      await page.waitForSelector('#st-keys');
+      await unfold('main');
       await page.waitForSelector(`[data-act=test][data-id=${names.includes('NAVITIME_RAPIDAPI_KEY') ? 'navitime' : 'tavily'}]`);
     };
     await addEnv('DEEPINFRA_API_KEY', 'TAVILY_API_KEY');
@@ -1043,6 +1062,8 @@ try {
     await expectToast(/Tavily chạy tốt, tìm được 1 nguồn/);
     assert.equal(tavilyCalls.at(-1).auth, 'Bearer tvly-789');
     await addEnv('DEEPINFRA_API_KEY', 'TAVILY_API_KEY', 'GEMINI_API_KEY');
+    await page.waitForSelector('#st-keys');
+    await unfold('main');
     await page.waitForSelector('[data-act=test][data-id=gemini]');
     await go('#/rail');
     await page.fill('[name=from]', '中野');
@@ -1066,6 +1087,8 @@ try {
     await go('#/settings');
     setEnv(['DEEPINFRA_API_KEY', 'TAVILY_API_KEY', 'GEMINI_API_KEY', 'NAVITIME_RAPIDAPI_KEY']);
     await page.reload();
+    await page.waitForSelector('#st-keys');
+    await unfold('main');
     await page.click('[data-act=test][data-id=navitime]');
     await expectToast(/còn trả ¥838 thay vì ¥1012/);
     await go('#/rail');
@@ -1103,13 +1126,22 @@ try {
   });
 
   await step('Goshuin là một tab riêng, có danh sách chùa và đền; Hỏi AI là một tab', async () => {
-    assert.deepEqual(await page.locator('#tabbar .tab').allInnerTexts(), ['Đã đến', 'Goshuin', 'Kế hoạch', 'Hỏi AI', 'Bản đồ', 'Nhật ký', 'Tổng kết']);
+    assert.deepEqual(await page.locator('#tabbar .tab').allInnerTexts(), ['Đã đến', 'Goshuin', 'Hỏi AI', 'Kế hoạch', 'Nhật ký']);
+    await go('#/home');
+    await page.click('main a[href="#/map"]');
+    await page.waitForSelector('#mv-map');
+    assert.match(await text('#tabbar [aria-current]'), /Đã đến/);
+    await page.click('#topbar [aria-label="Quay lại"]');
+    await page.waitForSelector('.quick');
+    await shot('30-home');
     await page.locator('#tabbar .tab', { hasText: 'Goshuin' }).click();
     await page.waitForSelector('.photo-grid');
     assert.match(await text('#tabbar [aria-current]'), /Goshuin/);
     await page.click('[data-act=show][data-v=temples]');
     await settle();
     assert.match(await mainText(), /Đã đến \d+ chùa và \d+ đền/);
+    assert.equal(await page.locator('.filters').count(), 0, 'bộ lọc gập lại khi chưa dùng');
+    await page.click('[data-act=filters]');
     await page.selectOption('[data-key=need]', 'none');
     await settle();
     assert.ok((await page.locator('#it-result .row').allInnerTexts()).every((t) => /chưa có goshuin/.test(t)));
@@ -1275,6 +1307,7 @@ try {
 
   await step('Xuất CSV', async () => {
     const dl = page.waitForEvent('download');
+    await unfold('main');
     await page.click('[data-act=csv]');
     const zip = await readZip(await readFile(await (await dl).path()));
     assert.deepEqual([...zip.keys()], ['dia-diem.csv', 'luot-ghe.csv', 'suu-tap.csv', 'chuyen-di.csv', 'chi-tieu.csv', 'nhat-ky.csv', 'hanh-huong.csv', 'mon-an.csv', 'chuyen-tau.csv', 'lich-trinh.csv', 'omikuji-omamori.csv']);
@@ -1290,6 +1323,7 @@ try {
 
   await step('Xoá toàn bộ rồi khôi phục từ bản sao lưu', async () => {
     await go('#/data');
+    await unfold('main');
     await page.click('[data-act=wipe]');
     await sheet().locator('[data-act=yes]').click();
     await sheet().locator('[data-act=yes]').click();
@@ -1304,7 +1338,7 @@ try {
     await go('#/goshuin');
     await page.waitForFunction(() => [...document.querySelectorAll('.photo-grid img')].filter((i) => i.naturalWidth > 0).length >= 1);
     await go('#/settings');
-    assert.match(await text('main'), /đã đăng nhập/, 'khôi phục không làm mất đăng nhập');
+    assert.match(await text('main'), /Đã đăng nhập/, 'khôi phục không làm mất đăng nhập');
     // khôi phục lần hai ở chế độ gộp: không sinh bản ghi trùng
     await go('#/data');
     await page.locator('input[data-change=restore]').setInputFiles(backupPath);
@@ -1319,6 +1353,7 @@ try {
   await step('Dữ liệu mẫu: nạp rồi xoá, không đụng tới dữ liệu thật', async () => {
     await go('#/data');
     const places = await count('places');
+    await unfold('main');
     await page.click('[data-act=demo-load]');
     await expectToast(/Đã nạp dữ liệu mẫu/);
     assert.equal(await count('places'), places + 12);
@@ -1333,6 +1368,7 @@ try {
     }
     assert.ok(await page.evaluate(() => document.querySelector('#view').lastElementChild.getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top), 'cuối trang không bị thanh tab che');
     await go('#/data');
+    await unfold('main');
     await page.click('[data-act=demo-remove]');
     await expectToast(/Đã xoá dữ liệu mẫu/);
     for (const [s, n] of Object.entries(before)) assert.equal(await count(s), n, `kho ${s} sau khi xoá dữ liệu mẫu`);
@@ -1353,7 +1389,7 @@ try {
       await p.locator('main a[href="#/settings"]', { hasText: 'Mở Cài đặt' }).click();
       await p.fill('[name=password]', PASSWORD);
       await p.click('form[data-submit=login] button[type=submit]');
-      await p.waitForFunction(() => /đã đăng nhập/.test(document.querySelector('main').textContent));
+      await p.waitForFunction(() => /Đã đăng nhập/.test(document.querySelector('main').textContent));
       await p.evaluate(() => { location.hash = '#/data'; });
       await synced(p);
     };
@@ -1406,6 +1442,7 @@ try {
 
     // Xoá riêng máy hai: Turso và máy một giữ nguyên, nối lại là có đủ.
     await two.evaluate(() => { location.hash = '#/data'; });
+    await two.locator('#dt-more:not([open]) > summary').click();
     await two.click('[data-act=wipe]');
     await two.getByText('Chỉ xoá trên máy này').click();
     await two.locator('.sheet-layer.open [data-act=yes]').last().click();
@@ -1445,7 +1482,9 @@ try {
   await step('Hướng dẫn: giới thiệu lần đầu, nút dấu hỏi, trang chung, tắt và bật lại', async () => {
     await page.evaluate(async () => { const s = await import('./src/store.js'); await s.setMeta('guideSeen', {}); });
     await go('#/places');
-    assert.match(await text('.guide-intro'), /mọi nơi bạn đã đến và muốn đến/);
+    assert.equal(await page.locator('.guide-intro').count(), 0, 'màn hình con chỉ có nút dấu hỏi');
+    await go('#/home');
+    assert.match(await text('.guide-intro'), /Ghi lại nơi vừa đến/);
     await page.click('.guide-intro [data-act=guide-hide]');
     await page.waitForSelector('.guide-intro', { state: 'detached' });
     await go('#/goshuin');

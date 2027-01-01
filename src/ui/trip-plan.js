@@ -299,12 +299,10 @@ export function costTab(trip, d, hooks) {
     <section class="stack">
       <div class="stat-grid">
         <div class="stat"><div class="v num">${d.total ? fmtYen(d.total) : '¥0'}</div><div class="l">Đã chi</div></div>
-        <div class="stat"><div class="v num">${planned ? fmtYen(planned) : 'Chưa có'}</div><div class="l">Dự kiến (vé, lịch trình)</div></div>
-        <div class="stat"><div class="v num">${trip.budget ? fmtYen(trip.budget) : 'Chưa đặt'}</div><div class="l">Ngân sách</div></div>
         <div class="stat"><div class="v num">${d.total ? fmtYen(Math.round(d.total / days)) : '¥0'}</div><div class="l">Trung bình mỗi ngày</div></div>
       </div>
       ${budgetBlock(d.total, trip.budget, 'Ngân sách chuyến đi')}
-      ${planned && d.total ? html`<p class="lede small">${d.total > planned ? `Thực chi cao hơn dự kiến ${fmtYen(d.total - planned)}.` : `Thực chi thấp hơn dự kiến ${fmtYen(planned - d.total)}.`}</p>` : ''}
+      ${planned ? html`<p class="lede small">Dự kiến theo vé và lịch trình: ${fmtYen(planned)}. ${!d.total ? '' : d.total > planned ? `Thực chi cao hơn dự kiến ${fmtYen(d.total - planned)}.` : `Thực chi thấp hơn dự kiến ${fmtYen(planned - d.total)}.`}</p>` : ''}
       ${trip.budget ? '' : html`<p class="lede small">Đặt ngân sách trong phần sửa chuyến đi để được báo khi sắp vượt.</p>`}
     </section>
 

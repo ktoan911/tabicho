@@ -3,13 +3,12 @@
 import { html, icon, joinText } from '../dom.js';
 import { APP } from '../models.js';
 import { today, fmtDate, relDays, diffDays, localDay } from '../lib/dates.js';
-import { buildIndex } from '../lib/stats.js';
+import { buildIndex, visitedPrefs } from '../lib/stats.js';
 import * as store from '../store.js';
 import { syncOn } from '../sync.js';
 import { photoImg, busy, toast } from './core.js';
 import { catBadge, placeRow } from './widgets.js';
 import { openPlaceForm } from './place-form.js';
-import { openItemForm } from './items.js';
 import { checkInHere, addFromPhoto } from './quick.js';
 import { loadDemo } from './demo.js';
 import { lastVisitedPlace, nearbyPlaces } from './tools.js';
@@ -62,7 +61,8 @@ export function view() {
 
   const idx = buildIndex(db);
   const now = today();
-  const recent = db.visits.filter((v) => idx.placeById.has(v.placeId)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 6);
+  const recent = db.visits.filter((v) => idx.placeById.has(v.placeId)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''))
+    .filter((v, i, all) => all.findIndex((x) => x.placeId === v.placeId) === i).slice(0, 4); // mỗi nơi một dòng, lấy lần ghé mới nhất
   const last = lastVisitedPlace();
   const near = last ? nearbyPlaces(last.place, NEAR_KM).filter((x) => x.item.id !== last.place.id).slice(0, 4) : [];
   const nextTrip = db.trips.filter((x) => (x.endDate || x.startDate) >= now).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
@@ -74,14 +74,25 @@ export function view() {
     <section aria-label="Ghi nhanh">
       <div class="quick">
         <button type="button" class="btn" data-act="here"><span class="ic g-culture">${icon('locate', 22)}</span><span>Tôi đang ở đây</span></button>
-        <button type="button" class="btn" data-act="photo"><span class="ic g-nature">${icon('camera', 22)}</span><span>Thêm từ ảnh</span></button>
-        <button type="button" class="btn" data-act="goshuin"><span class="ic g-faith">${icon('stamp', 22)}</span><span>Thêm goshuin</span></button>
+        <button type="button" class="btn" data-act="photo"><span class="ic g-nature">${icon('camera', 22)}</span><span>Từ ảnh</span></button>
+        <button type="button" class="btn" data-act="add-place"><span class="ic g-faith">${icon('edit', 22)}</span><span>Nhập tên</span></button>
       </div>
     </section>
 
-    ${nextTrip ? html`<ul class="list"><li><a class="row" href="#/trips/${nextTrip.id}"><span class="badge g-culture">${icon('bag', 18)}</span><span class="row-main"><span class="row-title">${nextTrip.name}</span><span class="row-meta">${fmtDate(nextTrip.startDate)}</span></span><span class="row-end"><span class="tag hot">${nextTrip.startDate > now ? relDays(nextTrip.startDate, now) : 'đang đi'}</span></span></a></li></ul>` : ''}
+    <ul class="list">${nextTrip ? html`<li><a class="row" href="#/trips/${nextTrip.id}"><span class="badge g-culture">${icon('bag', 18)}</span><span class="row-main"><span class="row-title">${nextTrip.name}</span><span class="row-meta">${fmtDate(nextTrip.startDate)}</span></span><span class="row-end"><span class="tag hot">${nextTrip.startDate > now ? relDays(nextTrip.startDate, now) : 'đang đi'}</span></span></a></li>` : ''}
+      <li><a class="row" href="#/map"><span class="badge g-nature">${icon('map', 18)}</span><span class="row-main"><span class="row-title">Bản đồ</span><span class="row-meta">Đã đặt chân tới ${visitedPrefs(db).size} trong 47 tỉnh</span></span><span class="row-end">${icon('next', 18)}</span></a></li></ul>
 
-    ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Bật Turso hoặc sao lưu</strong></a></p>` : ''}
+    <section>
+      <div class="section-head"><h2>Ghé gần đây</h2><a href="#/places">Tất cả ${db.places.length} địa điểm</a></div>
+      ${recent.length ? html`<ul class="list">${recent.map((v) => {
+        const p = idx.placeById.get(v.placeId);
+        return html`<li><a class="row" href="#/places/${p.id}">
+          ${catBadge(p.category)}
+          <span class="row-main"><span class="row-title">${p.name}${p.reading ? html`<span class="reading">${p.reading}</span>` : ''}</span><span class="row-meta">${joinText([fmtDate(v.date), v.companions ? `cùng ${v.companions}` : ''], ' / ')}</span></span>
+          ${v.photoIds?.[0] ? html`<span class="row-thumb photo">${photoImg(v.photoIds[0])}</span>` : ''}
+        </a></li>`;
+      })}</ul>` : html`<ul class="list">${db.places.slice(0, 3).map((p) => placeRow(p, idx))}</ul>`}
+    </section>
 
     ${last ? html`<section class="stack">
       <div class="section-head"><h2>Đi tiếp gần đó</h2><a href="#/nearby">Tìm thêm</a></div>
@@ -91,19 +102,8 @@ export function view() {
         <button type="button" class="btn btn-block" data-act="suggest">${icon('spark', 18)}<span>Nhờ AI tìm nơi gần đó</span></button>`}
     </section>` : ''}
 
-    <section>
-      <div class="section-head"><h2>Ghé gần đây</h2><a href="#/places">Tất cả ${db.places.length} địa điểm</a></div>
-      ${recent.length ? html`<ul class="list">${recent.map((v) => {
-        const p = idx.placeById.get(v.placeId);
-        return html`<li><a class="row" href="#/places/${p.id}">
-          ${catBadge(p.category)}
-          <span class="row-main"><span class="row-title">${p.name}</span><span class="row-meta">${joinText([fmtDate(v.date), v.companions ? `cùng ${v.companions}` : ''], ' / ')}</span></span>
-          ${v.photoIds?.[0] ? html`<span class="row-thumb photo">${photoImg(v.photoIds[0])}</span>` : ''}
-        </a></li>`;
-      })}</ul>` : html`<ul class="list">${db.places.slice(0, 3).map((p) => placeRow(p, idx))}</ul>`}
-    </section>
-  </div>
-  <button type="button" class="fab" data-act="add-place">${icon('plus')}<span>Địa điểm</span></button>`;
+    ${needBackup ? html`<p class="notice">${backupAge == null ? 'Bạn chưa sao lưu lần nào.' : `Lần sao lưu gần nhất là ${backupAge} ngày trước.`} Dữ liệu chỉ nằm trên máy này. <a href="#/data"><strong>Bật Turso hoặc sao lưu</strong></a></p>` : ''}
+  </div>`;
 
   return {
     title: 'Đã đến',
@@ -112,7 +112,6 @@ export function view() {
     actions: {
       here: (el) => checkInHere(el),
       photo: () => addFromPhoto(),
-      goshuin: () => openItemForm(null, { kind: 'goshuin' }),
       plan: (el) => addStops([el.dataset.key]),
       suggest: () => openAiSuggest({ request: 'Nơi đáng ghé tiếp theo', around: last.place.name, km: NEAR_KM }),
       'add-place': () => addPlace(),

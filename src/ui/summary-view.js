@@ -55,10 +55,12 @@ export function view() {
   const db = store.snapshot();
   const now = today();
   if (!db.visits.length && !db.items.length && !db.foods.length) {
-    return { title: 'Tổng kết', tab: 'summary', body: html`${emptyState('Chưa có gì để tổng kết', 'Ghi vài lượt ghé, goshuin hoặc món ăn, số liệu sẽ hiện ở đây.')}${duplicatesBlock(db)}` };
+    return { title: 'Tổng kết', tab: 'diary', back: '#/diary', body: html`${emptyState('Chưa có gì để tổng kết', 'Ghi vài lượt ghé, goshuin hoặc món ăn, số liệu sẽ hiện ở đây.')}${duplicatesBlock(db)}` };
   }
   const years = [...new Set([Number(now.slice(0, 4)), ...yearsWithData(db)])].sort((a, b) => b - a);
-  const month = ui.month || now.slice(0, 7);
+  // Đầu tháng chưa ghi gì thì mở tháng gần nhất có ghi chép, đừng hiện toàn số 0.
+  const dates = (db.visits.length ? db.visits : [...db.items, ...db.foods]).map((x) => x.date).filter((d) => d && d <= now).sort();
+  const month = ui.month || (dates.at(-1) || now).slice(0, 7);
   const year = ui.year || now.slice(0, 4);
   const monthly = ui.mode === 'month';
   const period = monthly ? month : year;
@@ -118,7 +120,8 @@ export function view() {
 
   return {
     title: 'Tổng kết',
-    tab: 'summary',
+    tab: 'diary',
+    back: '#/diary',
     body,
     actions: {
       mode: (el) => {

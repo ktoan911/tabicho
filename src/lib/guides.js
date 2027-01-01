@@ -12,27 +12,27 @@ export const GUIDES = {
     what: 'Ghi lại nơi vừa đến kèm ảnh và goshuin, rồi xem gần đó còn nơi nào để đi tiếp.',
     steps: [
       'Đang đứng ở đó: bấm “Tôi đang ở đây”.',
-      'Đã chụp ảnh: bấm “Thêm từ ảnh”, app lấy ngày và vị trí có sẵn trong ảnh.',
-      'Vừa nhận dấu: bấm “Thêm goshuin”.',
-      'Nơi đã đi từ lâu hoặc muốn đi: bấm nút “Địa điểm” ở góc dưới.',
+      'Đã chụp ảnh: bấm “Từ ảnh”, app lấy ngày và vị trí có sẵn trong ảnh.',
+      'Nơi đã đi từ lâu hoặc muốn đi: bấm “Nhập tên”.',
+      'Vừa nhận dấu: mở mục Goshuin rồi bấm nút “Goshuin” ở góc dưới.',
     ],
-    tips: ['Phần “Đi tiếp gần đó” lấy nơi bạn ghé gần đây nhất làm tâm. Bấm “Tìm thêm” để đổi tâm hoặc bán kính.', 'Nút “Hỏi AI” to ở giữa thanh dưới: gõ lệnh hoặc gửi ảnh, app tự ghi giúp.'],
-    see: ['places', 'goshuin', 'nearby', 'ai'],
+    tips: ['Phần “Đi tiếp gần đó” lấy nơi bạn ghé gần đây nhất làm tâm. Bấm “Tìm thêm” để đổi tâm hoặc bán kính.', 'Bấm “Bản đồ” để xem mọi nơi đã đến và muốn đi trên bản đồ.', 'Nút “Hỏi AI” to ở giữa thanh dưới: gõ lệnh hoặc gửi ảnh, app tự ghi giúp.'],
+    see: ['places', 'goshuin', 'map', 'nearby', 'ai'],
   },
   places: {
     title: 'Địa điểm',
     what: 'Danh sách mọi nơi bạn đã đến và muốn đến.',
-    steps: ['Bấm nút “Địa điểm” ở góc dưới, nhập tên rồi lưu. Các ô còn lại để trống cũng được.', 'Chọn “Đã đến” hoặc “Muốn đi” để lọc danh sách.'],
-    tips: ['Mỗi nơi chỉ cần tạo một lần. Lần sau quay lại thì mở nơi đó và ghi thêm lượt ghé.', 'Lỡ nhập trùng thì mở Tổng kết, bấm “Gộp làm một”.'],
+    steps: ['Bấm nút “Địa điểm” ở góc dưới, nhập tên rồi lưu. Các ô còn lại để trống cũng được.', 'Chọn “Đã đến” hoặc “Muốn đi” để lọc danh sách. Lọc theo loại, tỉnh, năm thì bấm hình cái phễu cạnh ô tìm.'],
+    tips: ['Mỗi nơi chỉ cần tạo một lần. Lần sau quay lại thì mở nơi đó và ghi thêm lượt ghé.', 'Lỡ nhập trùng thì vào Nhật ký, mở Tổng kết, bấm “Gộp làm một”.'],
     see: ['places/:id', 'map', 'summary'],
   },
   'places/:id': {
     title: 'Chi tiết một địa điểm',
     what: 'Mọi thứ về một nơi: thông tin, các lần ghé, ảnh, goshuin, món đã ăn và nơi gần đó.',
     steps: [
-      'Bấm “Đã đến hôm nay” để ghi ngay một lượt ghé, hoặc “Ghi ngày khác” nếu bạn đi hôm khác.',
+      'Bấm “Đã đến hôm nay” để ghi ngay một lượt ghé, hoặc “Ngày khác” nếu bạn đi hôm khác.',
       'Trong lượt ghé, thêm ảnh, chi phí, người đi cùng và ghi chú.',
-      'Bấm “Vào thứ tự đi” để đưa nơi này vào kế hoạch trong ngày.',
+      'Bấm “Thứ tự đi” để đưa nơi này vào kế hoạch trong ngày.',
       'Bấm hình bút chì ở góc trên để sửa thông tin hoặc xoá địa điểm.',
     ],
     see: ['places', 'nearby', 'planner'],
@@ -47,7 +47,7 @@ export const GUIDES = {
   nearby: {
     title: 'Đi tiếp gần đó',
     what: 'Tìm nơi chưa đi quanh một điểm, từ danh sách của bạn hoặc từ web.',
-    steps: ['Chọn tâm: “Vị trí hiện tại” hoặc “Quanh một địa điểm”.', 'Chọn bán kính.', 'Bấm nút “Đi” bên cạnh nơi muốn ghé để đưa vào thứ tự đi.', 'Muốn tìm nơi chưa có trong sổ thì bấm “Tìm web và nhờ AI gợi ý”.'],
+    steps: ['Chọn tâm: “Vị trí hiện tại” hoặc “Địa điểm khác”.', 'Chọn bán kính.', 'Bấm nút “Đi” bên cạnh nơi muốn ghé để đưa vào thứ tự đi.', 'Muốn tìm nơi chưa có trong sổ thì bấm “Tìm web và nhờ AI gợi ý”.'],
     tips: ['Chưa bật tìm web thì nút cuối là “Nhờ AI gợi ý”, không tìm web.'],
     see: ['planner', 'settings'],
   },
@@ -108,8 +108,8 @@ export const GUIDES = {
   diary: {
     title: 'Nhật ký',
     what: 'Viết nhật ký từng ngày và lưu món ngon, có AI viết và điền giúp.',
-    steps: ['Bấm nút “Nhật ký” ở góc dưới, gõ vài ý.', 'Bấm “AI viết từ ghi chép ngày này” để app viết từ những nơi và món bạn đã ghi hôm đó, hoặc “Kể bằng giọng nói”.', 'Mở thẻ “Món ngon”, bấm nút “Món ăn”, chụp món rồi bấm “AI nhận ra món từ ảnh”.'],
-    tips: ['Nhật ký của từng chuyến đi cũng hiện ở đây.', 'Nghe nói có món ngon thì lưu vào “Món muốn thử”.'],
+    steps: ['Bấm nút “Nhật ký” ở góc dưới, gõ vài ý.', 'Bấm “AI viết từ ghi chép ngày này” để app viết từ những nơi và món bạn đã ghi hôm đó, hoặc “Kể bằng giọng nói”.', 'Mở thẻ “Món ăn”, bấm nút “Món ăn”, chụp món rồi bấm “AI nhận ra món từ ảnh”.'],
+    tips: ['Nhật ký của từng chuyến đi cũng hiện ở đây.', 'Bấm “Tổng kết” ở đầu trang để xem lại cả tháng hoặc cả năm.', 'Nghe nói có món ngon thì thêm món rồi đánh dấu “Mới chỉ muốn thử”.'],
     see: ['trips/:id', 'summary'],
   },
   summary: {
@@ -149,10 +149,10 @@ export const GUIDES = {
 
 /** Các mục trên trang Hướng dẫn, gom theo các thẻ của app. */
 export const GUIDE_GROUPS = [
-  { title: 'Đã đến', keys: ['home', 'places', 'places/:id', 'nearby'] },
+  { title: 'Đã đến', keys: ['home', 'places', 'places/:id', 'nearby', 'map'] },
   { title: 'Goshuin', keys: ['goshuin'] },
   { title: 'Kế hoạch', keys: ['trips', 'trips/:id', 'tour', 'planner', 'rail', 'weather'] },
-  { title: 'Bản đồ, nhật ký, tổng kết', keys: ['map', 'diary', 'summary'] },
+  { title: 'Nhật ký', keys: ['diary', 'summary'] },
   { title: 'AI và ứng dụng', keys: ['ai', 'settings', 'data'] },
 ];
 

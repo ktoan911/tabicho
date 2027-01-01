@@ -190,6 +190,7 @@ export async function view() {
         </div>
       </section>
 
+      <details class="group" id="dt-more"><summary>Xuất CSV, dữ liệu mẫu, xoá toàn bộ</summary><div class="group-body stack-lg">
       <section class="stack">
         <div class="section-head"><h2>Xuất ra ngoài</h2></div>
         <div class="btn-row">
@@ -209,6 +210,7 @@ export async function view() {
         <div class="section-head"><h2>Xoá toàn bộ</h2></div>
         <button type="button" class="btn btn-danger" data-act="wipe">${icon('trash', 18)}<span>Xoá mọi dữ liệu</span></button>
       </section>
+      </div></details>
     </div>`,
     actions: {
       persist: async () => {

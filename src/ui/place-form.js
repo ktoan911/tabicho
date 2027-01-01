@@ -6,7 +6,7 @@ import { today, isYmd, fmtDate } from '../lib/dates.js';
 import { validLatLng } from '../lib/geo.js';
 import { placePrompt, placeResult } from '../lib/ai-prompts.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog } from './core.js';
+import { openSheet, closeSheet, field, readForm, formError, toast, busy, confirmDialog, more } from './core.js';
 import { categoryOptions, prefOptions, pickLocation, posText, createPhotoPicker } from './widgets.js';
 import { aiButton, needAi, askJson } from './ai-ui.js';
 import { searchOn, webSearch } from './tools.js';
@@ -30,11 +30,15 @@ export function openPlaceForm(place = null, preset = {}) {
   const body = html`<form class="form" data-submit="save" novalidate>
     ${field({ name: 'name', label: 'Tên địa điểm', value: p.name, required: true, full: true, placeholder: 'Ví dụ: 清水寺', lang: 'ja' })}
     <div class="full btn-row">${aiButton('ai-fill', 'Điền thông tin bằng AI')}</div>
-    ${field({ name: 'reading', label: 'Cách đọc (romaji hoặc kana)', value: p.reading, placeholder: 'Kiyomizu-dera' })}
-    ${field({ name: 'alias', label: 'Tên bạn hay gọi', value: p.alias, placeholder: 'Chùa Thanh Thuỷ' })}
-    ${field({ name: 'category', label: 'Loại', type: 'select', value: p.category, options: categoryOptions() })}
-    ${field({ name: 'pref', label: 'Tỉnh', type: 'select', value: p.pref ?? '', options: prefOptions(), numeric: true })}
-    ${field({ name: 'city', label: 'Thành phố, địa chỉ', value: p.city, full: true })}
+    ${isNew ? html`<fieldset class="full inline">
+      <legend class="label">Trạng thái</legend>
+      <label class="check"><input type="radio" name="status" value="visited"${attr('checked', status === 'visited')} data-change="status"><span>Đã đến</span></label>
+      <label class="check"><input type="radio" name="status" value="wish"${attr('checked', status === 'wish')} data-change="status"><span>Muốn đi</span></label>
+    </fieldset>
+    <div class="full" data-visit-date${attr('hidden', status !== 'visited')}>${field({ name: 'visitDate', label: 'Ngày đến', type: 'date', value: preset.date || today(), max: today() })}</div>`
+      : field({ name: 'wish', label: 'Muốn đi (lại)', type: 'checkbox', value: p.wish, full: true, hint: 'Hiện trong danh sách muốn đi và phần đi tiếp gần đó.' })}
+    ${field({ name: 'category', label: 'Loại', type: 'select', value: p.category, half: true, options: categoryOptions() })}
+    ${field({ name: 'pref', label: 'Tỉnh', type: 'select', value: p.pref ?? '', half: true, options: prefOptions(), numeric: true })}
     <div class="field full">
       <span class="label">Vị trí trên bản đồ</span>
       <div class="loc-line">
@@ -43,38 +47,39 @@ export function openPlaceForm(place = null, preset = {}) {
         <button type="button" class="linklike small" data-act="clear-pos"${attr('hidden', !pos)}>Xoá vị trí</button>
       </div>
     </div>
-    ${isNew ? html`<fieldset class="full">
-      <legend class="label">Trạng thái</legend>
-      <label class="check"><input type="radio" name="status" value="visited"${attr('checked', status === 'visited')} data-change="status"><span>Đã đến</span></label>
-      <label class="check"><input type="radio" name="status" value="wish"${attr('checked', status === 'wish')} data-change="status"><span>Muốn đi</span></label>
-    </fieldset>
-    <div class="full" data-visit-date${attr('hidden', status !== 'visited')}>${field({ name: 'visitDate', label: 'Ngày đến', type: 'date', value: preset.date || today(), max: today() })}</div>`
-      : field({ name: 'wish', label: 'Muốn đi (lại)', type: 'checkbox', value: p.wish, full: true, hint: 'Hiện trong danh sách muốn đi và phần đi tiếp gần đó.' })}
-    ${field({ name: 'rating', label: 'Đánh giá của bạn', type: 'rating', value: p.rating, full: true })}
-    ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình' })}
     ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: p.notes, full: true, rows: 3 })}
-    ${field({ name: 'url', label: 'Trang web', type: 'url', value: p.url, full: true, placeholder: 'https://' })}
-    ${field({ name: 'stayMin', label: 'Thời gian tham quan dự kiến', type: 'number', value: p.stayMin, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric', hint: 'Dùng khi xếp thứ tự đi.' })}
+    <details class="group" data-more${attr('open', !isNew && !!(p.alias || p.rating || p.tags?.length || p.url))}>
+      <summary>Tên khác, địa chỉ, đánh giá, thẻ</summary>
+      <div class="form">
+        ${field({ name: 'reading', label: 'Cách đọc (romaji hoặc kana)', value: p.reading, placeholder: 'Kiyomizu-dera' })}
+        ${field({ name: 'alias', label: 'Tên bạn hay gọi', value: p.alias, placeholder: 'Chùa Thanh Thuỷ' })}
+        ${field({ name: 'city', label: 'Thành phố, địa chỉ', value: p.city, full: true })}
+        ${field({ name: 'rating', label: 'Đánh giá của bạn', type: 'rating', value: p.rating, full: true })}
+        ${field({ name: 'tags', label: 'Thẻ', type: 'tags', value: p.tags, full: true, placeholder: 'lá đỏ, đi với gia đình' })}
+        ${field({ name: 'url', label: 'Trang web', type: 'url', value: p.url, full: true, placeholder: 'https://' })}
+        ${field({ name: 'stayMin', label: 'Thời gian tham quan dự kiến', type: 'number', value: p.stayMin, suffix: 'phút', min: 0, step: 5, inputmode: 'numeric', hint: 'Dùng khi xếp thứ tự đi.' })}
+      </div>
+    </details>
     <details class="group"${attr('open', !!(p.fee != null && p.fee !== '') || !!p.openFrom || !!p.bestNote)}>
       <summary>Giá vé, giờ mở cửa</summary>
       <div class="form">
         ${field({ name: 'fee', label: 'Vé vào cửa', type: 'number', value: p.fee, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric', hint: 'Nhập 0 nếu miễn phí.' })}
         ${field({ name: 'closedDays', label: 'Ngày nghỉ', value: p.closedDays, placeholder: 'thứ hai' })}
-        ${field({ name: 'openFrom', label: 'Mở cửa từ', type: 'time', value: p.openFrom })}
-        ${field({ name: 'openTo', label: 'Đóng cửa lúc', type: 'time', value: p.openTo, hint: 'Lịch trình chuyến đi cảnh báo nếu tới muộn hơn.' })}
+        ${field({ name: 'openFrom', half: true, label: 'Mở cửa từ', type: 'time', value: p.openFrom })}
+        ${field({ name: 'openTo', half: true, label: 'Đóng cửa lúc', type: 'time', value: p.openTo, hint: 'Lịch trình chuyến đi cảnh báo nếu tới muộn hơn.' })}
         ${field({ name: 'bestNote', label: 'Đẹp vì gì', value: p.bestNote, full: true, placeholder: 'Lá đỏ thắp đèn cuối tháng 11' })}
       </div>
     </details>
-    <details class="group" data-faith${attr('open', isFaith(p.category))}>
+    <details class="group" data-faith${attr('open', !isNew && isFaith(p.category) && !!(p.sect || p.deity || g.avail || g.open || g.close))}>
       <summary>Chùa, đền và goshuin</summary>
       <div class="form">
         ${field({ name: 'sect', label: 'Tông phái (宗派)', value: p.sect, lang: 'ja' })}
         ${field({ name: 'deity', label: 'Vị được thờ (御本尊 / 御祭神)', value: p.deity, lang: 'ja' })}
         ${field({ name: 'benefits', label: 'Thường cầu về (ご利益)', value: p.benefits, full: true })}
-        ${field({ name: 'g_avail', label: 'Goshuin', type: 'select', value: g.avail || '', options: GOSHUIN_AVAIL })}
-        ${field({ name: 'g_direct', label: 'Cách viết', type: 'select', value: g.direct || '', options: GOSHUIN_DIRECT })}
-        ${field({ name: 'g_open', label: 'Bắt đầu nhận từ', type: 'time', value: g.open })}
-        ${field({ name: 'g_close', label: 'Nhận đến', type: 'time', value: g.close, hint: 'Lộ trình sẽ cảnh báo nếu đến sau giờ này.' })}
+        ${field({ name: 'g_avail', half: true, label: 'Goshuin', type: 'select', value: g.avail || '', options: GOSHUIN_AVAIL })}
+        ${field({ name: 'g_direct', half: true, label: 'Cách viết', type: 'select', value: g.direct || '', options: GOSHUIN_DIRECT })}
+        ${field({ name: 'g_open', half: true, label: 'Bắt đầu nhận từ', type: 'time', value: g.open })}
+        ${field({ name: 'g_close', half: true, label: 'Nhận đến', type: 'time', value: g.close, hint: 'Lộ trình sẽ cảnh báo nếu đến sau giờ này.' })}
         ${field({ name: 'g_fee', label: 'Phí goshuin', type: 'number', value: g.fee, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric' })}
         ${field({ name: 'g_closed', label: 'Ngày nghỉ', value: g.closedDays, placeholder: 'Thứ hai, ngày lễ lớn…' })}
         ${field({ name: 'g_cash', label: 'Chỉ nhận tiền mặt', type: 'checkbox', value: g.cashOnly, full: true })}
@@ -144,6 +149,7 @@ export function openPlaceForm(place = null, preset = {}) {
           if (r.pref && !form.elements.pref.value) form.elements.pref.value = String(r.pref);
           if (r.category && isNew) form.elements.category.value = r.category;
           if (isFaith(form.elements.category.value)) $('[data-faith]', form).open = true;
+          $('[data-more]', form).open = true;
           form.dataset.dirty = '1';
           toast(r.confidence < 0.5 ? 'AI đã điền nhưng không chắc lắm. Hãy kiểm tra kỹ trước khi lưu.' : 'AI đã điền các ô còn trống. Hãy xem lại trước khi lưu.', { ms: 5000 });
         });
@@ -221,13 +227,15 @@ export function openVisitForm(placeId, visit = null, preset = {}) {
     title: isNew ? `Ghi lượt ghé: ${place.name}` : `Sửa lượt ghé: ${place.name}`,
     tall: true,
     body: html`<form class="form" data-submit="save" novalidate>
-      ${field({ name: 'date', label: 'Ngày', type: 'date', value: v.date, required: true, max: today() })}
+      <div class="field full"><span class="label">Ảnh</span><div data-photos></div></div>
+      ${field({ name: 'date', label: 'Ngày', type: 'date', half: true, value: v.date, required: true, max: today() })}
+      ${field({ name: 'cost', label: 'Chi phí tại đây', type: 'number', half: true, value: v.cost, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric' })}
+      ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: v.notes, full: true, rows: 3 })}
+      ${more('Giờ, đi cùng ai, chuyến đi', html`
       ${field({ name: 'time', label: 'Giờ đến', type: 'time', value: v.time })}
       ${field({ name: 'companions', label: 'Đi cùng', value: v.companions, placeholder: 'Lan, Minh', full: true })}
-      ${field({ name: 'cost', label: 'Chi phí tại đây', type: 'number', value: v.cost, suffix: 'yên', min: 0, step: 50, inputmode: 'numeric', hint: 'Vé vào cửa, gửi xe…' })}
       ${field({ name: 'tripId', label: 'Thuộc chuyến đi', type: 'select', value: v.tripId || '', options: [['', 'Không thuộc chuyến nào'], ...trips.map((t) => [t.id, t.name])] })}
-      ${field({ name: 'notes', label: 'Ghi chú', type: 'textarea', value: v.notes, full: true, rows: 4 })}
-      <div class="field full"><span class="label">Ảnh</span><div data-photos></div></div>
+      `, { open: !isNew && !!(v.time || v.companions || v.tripId) })}
       <div class="btn-row end">
         ${isNew ? '' : html`<button type="button" class="btn btn-danger" data-act="delete">${icon('trash', 18)}<span>Xoá</span></button><span class="grow"></span>`}
         <button type="button" class="btn" data-act="close-sheet">Huỷ</button>

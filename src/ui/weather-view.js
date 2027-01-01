@@ -32,7 +32,7 @@ function spots() {
   for (const s of store.getMeta('wxSpots', [])) add({ ...s, from: isYmd(s.from) && s.from > now ? s.from : now, to: isYmd(s.to) && s.to >= now ? s.to : addDays(now, 6), why: 'Bạn thêm', own: s.id });
   const visited = new Set(store.all('visits').map((v) => v.placeId));
   const wish = [...new Set(store.all('places').filter((p) => p.pref && (p.wish || !visited.has(p.id))).map((p) => p.pref))];
-  for (const code of wish.slice(0, 4)) add({ ...prefSpot(code), from: now, to: addDays(now, 6), why: 'Có nơi bạn muốn đi' });
+  for (const code of wish.filter((c) => !out.some((s) => s.label === prefSpot(c).label)).slice(0, 4)) add({ ...prefSpot(code), from: now, to: addDays(now, 6), why: 'Có nơi bạn muốn đi' });
   return out;
 }
 
@@ -53,11 +53,11 @@ function verdict({ list, climate }) {
 
 function card(s) {
   const r = results.get(keyOf(s));
-  return html`<section class="stack">
+  return html`<section class="plate pad stack wx-card">
     <div class="section-head"><h2>${s.label}</h2>${s.own ? html`<button type="button" class="linklike small" data-act="del" data-id="${s.own}">Bỏ</button>` : ''}</div>
     <p class="lede small">${joinText([s.why, s.from === s.to ? fmtDate(s.from) : `${fmtDate(s.from)} – ${fmtDate(s.to)}`], ' / ')}</p>
     ${!r ? html`<p class="lede small">Đang tải…</p>` : r.error ? html`<p class="notice">${r.error}</p>` : html`
-      <div class="${r.list.some((f) => f.snow > 0) ? 'notice' : 'plate pad'}">${verdict(r).map((x) => html`<p>${x}</p>`)}</div>
+      <div${r.list.some((f) => f.snow > 0) ? html` class="notice"` : ''}>${verdict(r).map((x) => html`<p>${x}</p>`)}</div>
       ${r.list.length ? html`<ul class="wx" aria-label="Dự báo từng ngày ở ${s.label}">${r.list.map((f) => html`<li class="${f.snow > 0 ? 'snow' : f.wet ? 'wet' : ''}" aria-label="${fmtDateLong(f.date)}: ${f.label}">
         <span>${fmtDate(f.date).slice(0, 5)}</span><b>${f.glyph}</b>
         <span class="num">${f.tmax != null ? `${Math.round(f.tmax)}°` : ''}<small>${f.tmin != null ? ` ${Math.round(f.tmin)}°` : ''}</small></span>

@@ -9,7 +9,7 @@ import { hasPos, validLatLng, inJapan } from '../lib/geo.js';
 import { importImage } from '../lib/image.js';
 import { searchPlaces, reverseGeocode } from '../lib/geocode.js';
 import * as store from '../store.js';
-import { openSheet, closeSheet, photoImg, hydratePhotos, reportError, stars, busy, currentPosition } from './core.js';
+import { openSheet, closeSheet, photoImg, hydratePhotos, reportError, stars, busy, currentPosition, rerender } from './core.js';
 import { createMap, placeIcon } from './map.js';
 
 /** Huy hiệu tròn có biểu tượng của loại địa điểm; viền đứt = còn trong danh sách muốn đi. */
@@ -326,3 +326,15 @@ export function posText(p) {
   return hasPos(p) ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : 'Chưa đặt';
 }
 
+
+// ---------- Bộ lọc gập lại sau một nút ----------
+
+/** Các ô lọc đang mở không: theo lần bấm gần nhất, chưa bấm thì mở khi đang có lọc. */
+export const filterOpen = (ui, active) => ui.filters ?? !!active;
+
+export const filterButton = (ui, active) => html`<button type="button" class="icon-btn filter-btn${active ? ' on' : ''}" data-act="filters" aria-expanded="${String(filterOpen(ui, active))}" aria-label="Bộ lọc${active ? ', đang lọc' : ''}">${icon('filter', 20)}</button>`;
+
+export function toggleFilters(ui, active) {
+  ui.filters = !filterOpen(ui, active);
+  rerender();
+}
