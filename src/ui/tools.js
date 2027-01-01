@@ -14,7 +14,7 @@ import { duplicatePairs } from '../lib/duplicates.js';
 import { PREF_POS } from '../data/pref-geo.js';
 import { pref } from '../data/prefectures.js';
 import * as store from '../store.js';
-import { has } from '../server.js';
+import { has, whyNot } from '../server.js';
 import { currentPosition } from './core.js';
 import { aiOn, askJson } from './ai-ui.js';
 
@@ -34,7 +34,7 @@ export function sourcesBlock(found) {
   </div>`;
 }
 
-export const NO_SEARCH = html`<p class="notice">Chưa bật tìm web nên app chưa tra được thông tin mới. <a href="#/settings"><strong>Xem trong Cài đặt</strong></a></p>`;
+export const noSearch = () => html`<p class="notice">Chưa tìm web được nên app chưa tra được thông tin mới. ${whyNot('tavily')} <a href="#/settings"><strong>Mở Cài đặt</strong></a></p>`;
 
 // ---------- Tìm toạ độ ----------
 

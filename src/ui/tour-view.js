@@ -12,7 +12,7 @@ import { tourQuestion, tourQueries, tourPrompt, tourResult } from '../lib/ai-pro
 import * as store from '../store.js';
 import { field, readForm, formError, toast, busy, rerender, scrollAfterRender } from './core.js';
 import { needAi, askJson } from './ai-ui.js';
-import { searchOn, webSearch, sourcesBlock, NO_SEARCH, getPass, weatherFor, weatherLines, prefSpot, placeSpot, locatePlaces } from './tools.js';
+import { searchOn, webSearch, sourcesBlock, noSearch, getPass, weatherFor, weatherLines, prefSpot, placeSpot, locatePlaces } from './tools.js';
 
 const nextSaturday = () => {
   let d = today();
@@ -128,7 +128,7 @@ export function view() {
     tab: 'trips',
     back: '#/trips',
     body: html`<div class="stack-lg">
-      ${searchOn() ? '' : NO_SEARCH}
+      ${searchOn() ? '' : noSearch()}
       <form class="form" data-submit="go" novalidate>
         ${field({ name: 'startDate', label: 'Đi từ ngày', type: 'date', value: f.startDate, required: true })}
         ${field({ name: 'days', label: 'Mấy ngày', type: 'select', value: f.days, numeric: true, options: [1, 2, 3, 4, 5, 6, 7].map((n) => [n, `${n} ngày`]) })}

@@ -18,10 +18,13 @@ export const server = () => store.getMeta('server', null) || { login: false, has
 export const has = (service) => !!(server().login && server().has?.[service]);
 
 /** Vì sao chưa dùng được một dịch vụ. */
-export const whyNot = (service) => (server().login ? `Vercel chưa có biến ${ENV[service].join(' và ')}.` : 'Bạn chưa đăng nhập.');
+export const whyNot = (service) => (server().login ? `Vercel chưa có biến ${ENV[service].join(' và ')}.` : needSetup() ? 'Vercel chưa có APP_PASSWORD hợp lệ.' : 'Bạn chưa đăng nhập trên máy này. Chỉ cần nhập mật khẩu của app một lần, không phải nhập key.');
+/** Máy chủ đã trả lời là chưa đặt mật khẩu, nên còn phải làm việc trên Vercel. */
+export const needSetup = () => ['missing', 'short'].includes(server().password);
 
 async function keep(next, opts) {
-  if (JSON.stringify(next) !== JSON.stringify(server())) await store.setMeta('server', next, opts);
+  // Người dùng tự bấm kiểm tra thì luôn vẽ lại: lần cập nhật ngầm trước đó có thể đã lưu mà chưa vẽ.
+  if (opts?.quiet === false || JSON.stringify(next) !== JSON.stringify(server())) await store.setMeta('server', next, opts);
   await dropMovedKeys();
 }
 
@@ -33,9 +36,9 @@ async function ask(init) {
 }
 
 /** Hỏi lại trạng thái. Mất mạng thì giữ trạng thái cũ. */
-export async function refreshServer() {
+export async function refreshServer({ quiet = true } = {}) {
   try {
-    await keep({ ...(await ask()), online: true }, { quiet: true });
+    await keep({ ...(await ask()), online: true }, { quiet });
   } catch (err) {
     console.warn('Trạng thái máy chủ:', err);
   }

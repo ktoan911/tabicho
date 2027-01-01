@@ -42,7 +42,7 @@ Mọi key nằm trong **Environment Variables** của dự án trên Vercel. Tr�
 | Tên | Dùng để |
 | --- | --- |
 | `APP_PASSWORD` | Bắt buộc. Mật khẩu tự đặt để vào app, ít nhất 12 ký tự. Đổi mật khẩu thì mọi thiết bị phải đăng nhập lại. |
-| `DEEPINFRA_API_KEY` | AI. Lấy ở [DeepInfra](https://deepinfra.com). Model mặc định `Qwen/Qwen4-35B-A3B`, đổi được trong Cài đặt. |
+| `DEEPINFRA_API_KEY` | AI. Lấy ở [DeepInfra](https://deepinfra.com). Model mặc định `deepseek-ai/DeepSeek-V4.1-Flash-1214`, đổi được trong Cài đặt. |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Lưu ghi chép và ảnh. Địa chỉ dạng `libsql://…` và token đọc ghi của một database [Turso](https://app.turso.tech) riêng cho ứng dụng này. |
 | `TAVILY_API_KEY` | Tìm web, có 1.000 lượt miễn phí mỗi tháng. Lấy ở [Tavily](https://app.tavily.com). |
 | `NAVITIME_RAPIDAPI_KEY` | Giá vé tàu thật, trừ được vé tháng. Đăng ký [NAVITIME Route(totalnavi)](https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi) trên RapidAPI. |

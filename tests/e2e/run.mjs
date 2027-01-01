@@ -37,6 +37,7 @@ const SECRET = /sk-test-123|turso-token-1|tvly-789|g-key-456|rapid-321|mat-khau-
 const setEnv = (names) => { for (const k of Object.keys(KEYS)) if (names.includes(k)) process.env[k] = KEYS[k]; else delete process.env[k]; };
 setEnv([]);
 delete process.env.APP_PASSWORD;
+let swTail = ''; // đổi chuỗi này là trình duyệt thấy một bản app mới
 const apiAnswers = [];
 const upstream = [];
 /** Giả lập một dịch vụ ngoài mà hàm trong api/ gọi tới; r có cùng dạng với route của Playwright. */
@@ -71,7 +72,8 @@ function serve() {
       }
       const file = normalize(join(root, path === '/' ? 'index.html' : path));
       if (!file.startsWith(root)) throw new Error('forbidden');
-      const body = await readFile(file);
+      let body = await readFile(file);
+      if (path === '/sw.js') body = Buffer.concat([body, Buffer.from(swTail)]);
       res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
       res.end(body);
     } catch {
@@ -627,7 +629,7 @@ try {
 
   await step('Đăng nhập: chưa đặt mật khẩu, sai mật khẩu, vào được, key cũ trên máy tự xoá', async () => {
     await go('#/ai');
-    assert.match(await text('main'), /Trợ lý AI chưa được bật[\s\S]*chưa đăng nhập/);
+    assert.match(await text('main'), /Trợ lý AI chưa được bật[\s\S]*Vercel chưa có APP_PASSWORD/);
     // Máy còn giữ key của bản cũ.
     await page.evaluate(async () => { const s = await import('./src/store.js'); await s.setMeta('ai', { apiKey: 'sk-cu-1', tavilyKey: 'tvly-cu-2', baseUrl: '' }); });
     await go('#/settings');
@@ -646,6 +648,10 @@ try {
     assert.equal(await page.inputValue('[name=password]'), 'dang go do');
     await page.click('[data-act=recheck]');
     await expectToast(/đã có mật khẩu/);
+    // Đã đặt mật khẩu mà chưa đăng nhập: chỉ hỏi mật khẩu, không liệt kê key như thể còn phải nhập.
+    await page.waitForFunction(() => /bạn không phải nhập key ở đây/.test(document.querySelector('main').textContent));
+    assert.doesNotMatch(await text('main'), /Key trên Vercel|Cách thêm key|NAVITIME_RAPIDAPI_KEY/);
+    await shot('09c-login-only');
     await page.fill('[name=password]', 'sai mat khau');
     await page.click('form[data-submit=login] button[type=submit]');
     await page.getByText('Mật khẩu không đúng.').waitFor();
@@ -664,7 +670,7 @@ try {
     await page.click('[data-act=test][data-id=ai]');
     await expectToast(/DeepInfra chạy tốt/);
     assert.equal(aiCalls.at(-1).auth, 'Bearer sk-test-123');
-    assert.equal(aiCalls.at(-1).body.model, 'Qwen/Qwen4-35B-A3B');
+    assert.equal(aiCalls.at(-1).body.model, 'deepseek-ai/DeepSeek-V4.1-Flash-1214');
     await page.click('[data-act=ai-models]');
     await page.waitForSelector('#pick-vision');
     assert.equal(await page.locator('#pick-vision option').count(), 2); // "Giữ nguyên" + 1 model vision
@@ -1005,7 +1011,7 @@ try {
 
   await step('Tàu và vé tháng: khai báo, ước tính khi chưa có key, rồi tìm trên web', async () => {
     await go('#/rail');
-    assert.match(await mainText(), /Chưa bật tìm web/);
+    assert.match(await mainText(), /Chưa tìm web được/);
     await page.click('[data-act=pass]');
     const s = sheet();
     await s.locator('[name=from]').fill('中野駅');
@@ -1164,6 +1170,7 @@ try {
       const p = await st.save('places', { name: '清水寺', category: 'temple', pref: 26, goshuin: {}, tags: [], notes: 'mục nhập trùng' });
       await st.save('visits', { placeId: p.id, date: today(), photoIds: [], notes: 'từ mục trùng' });
       await st.save('visits', { placeId: p.id, date: '2026-01-02', photoIds: [] });
+      await st.save('visits', { placeId: p.id, date: '2026-02-03', photoIds: [] });
     });
     const n = { places: await count('places'), visits: await count('visits'), photos: await count('photos') };
     await go('#/summary');
@@ -1172,6 +1179,8 @@ try {
     await page.click('[data-act=write]');
     await page.waitForFunction(() => /Một tháng nhiều dấu chân của bạn/.test(document.querySelector('main')?.textContent || ''));
     await page.click('[data-act=mode][data-v=year]');
+    await settle();
+    await page.selectOption('select[data-change=year]', '2026'); // năm cố định, để kết quả không đổi theo ngày chạy
     await settle();
     main = await mainText();
     assert.match(main, /Nơi đi nhiều lần/);
@@ -1484,6 +1493,18 @@ try {
     await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20000 });
     await page.reload();
     await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20000 });
+    // Có bản mới khi app đang mở: đang gõ dở thì chờ, xong thì tự tải lại.
+    await go('#/settings');
+    await page.evaluate(() => { window.__old = true; });
+    await page.fill('[name=password]', 'dang go');
+    swTail = '\n// ban moi';
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expectToast(/Đã có bản cập nhật/);
+    assert.equal(await page.evaluate(() => window.__old), true);
+    await page.fill('[name=password]', '');
+    await page.evaluate(() => { document.querySelectorAll('form').forEach((f) => { f.dataset.dirty = ''; }); document.activeElement.blur(); document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForFunction(() => !window.__old && !!document.querySelector('#topbar h1'));
+    await go('#/home');
     await ctx.setOffline(true);
     await page.reload();
     await page.waitForSelector('.quick', { timeout: 15000 });

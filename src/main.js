@@ -159,19 +159,30 @@ function applyTheme() {
   else delete document.documentElement.dataset.theme;
 }
 
+/** Đang gõ dở một ô trên màn hình. */
+const typing = () => document.activeElement?.closest('#view input, #view textarea, #view select') || $('#view input[type=password]')?.value;
+
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
   if (local && !new URLSearchParams(location.search).has('sw')) return; // khi phát triển, tránh cache cũ
   try {
+    // Bản mới vừa nhận quyền: tải lại để dùng ngay, trừ khi đang làm dở thì để người dùng tự bấm.
+    let fresh = false;
+    const working = () => typing() || $('.sheet-layer.open, #view form[data-dirty="1"], .msg, .ai-thumb, .is-busy');
+    const swap = () => { if (fresh && !working()) location.reload(); };
+    let had = !!navigator.serviceWorker.controller; // lần nhận quyền đầu tiên là lúc cài app, không phải bản mới
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had) { had = true; return; }
+      fresh = true;
+      if (working()) toast('Đã có bản cập nhật của app.', { action: { label: 'Tải lại', run: () => location.reload() }, ms: 12000 });
+      else swap();
+    });
     const reg = await navigator.serviceWorker.register('sw.js');
-    reg.addEventListener('updatefound', () => {
-      const worker = reg.installing;
-      worker?.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-          toast('Đã có bản cập nhật của app.', { action: { label: 'Tải lại', run: () => location.reload() }, ms: 12000 });
-        }
-      });
+    // App để mở nhiều ngày trên điện thoại: mỗi lần quay lại thì hỏi xem có bản mới không.
+    document.addEventListener('visibilitychange', () => {
+      swap();
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
     });
   } catch (err) {
     console.warn('Không đăng ký được service worker:', err);
@@ -192,7 +203,6 @@ async function start() {
   let queued = false;
   let must = false; // có thay đổi do chính người dùng làm thì luôn vẽ lại
   // Thay đổi từ máy khác hay từ máy chủ đến trong lúc đang gõ dở: đừng vẽ lại, kẻo mất chữ.
-  const typing = () => document.activeElement?.closest('#view input, #view textarea, #view select') || $('#view input[type=password]')?.value;
   store.onChange(({ remote }) => {
     applyTheme();
     if (!remote) must = true;

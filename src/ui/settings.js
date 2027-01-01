@@ -11,7 +11,7 @@ import { searchWeb } from '../lib/search.js';
 import { findRoutes, passOptions } from '../lib/navitime.js';
 import { today, addDays } from '../lib/dates.js';
 import { syncOn, syncNow, syncState } from '../sync.js';
-import { server, has, ENV, login, logout, refreshServer, oldKeys, dropOldKeys } from '../server.js';
+import { server, has, needSetup, ENV, login, logout, refreshServer, oldKeys, dropOldKeys } from '../server.js';
 import { AI_PRIVACY } from './ai-ui.js';
 
 /** Chuyến mẫu trong tài liệu của NAVITIME. */
@@ -22,7 +22,7 @@ const SERVICE_ROWS = [
   ['tavily', 'Tavily', 'Tìm web, miễn phí 1.000 lượt mỗi tháng', 'https://app.tavily.com'],
   ['navitime', 'NAVITIME', 'Giá vé tàu thật, trừ được vé tháng', 'https://rapidapi.com/navitimejapan-navitimejapan/api/navitime-route-totalnavi'],
   ['turso', 'Turso', 'Lưu mọi ghi chép và ảnh', 'https://app.turso.tech'],
-  ['gemini', 'Gemini', 'Tìm Google, không bắt buộc nếu đã có Tavily', 'https://aistudio.google.com/apikey'],
+  ['gemini', 'Gemini', 'Tìm Google, không bắt buộc', 'https://aistudio.google.com/apikey'],
 ];
 
 const ask = (service) => ({
@@ -63,25 +63,34 @@ function loginSection(s) {
     <div class="section-head"><h2>Đăng nhập</h2><span class="tag">chưa đăng nhập</span></div>
     ${s.password === 'missing' ? html`<p class="notice">Vercel chưa có biến APP_PASSWORD. Làm theo ba bước ở phần Key trên Vercel bên dưới.</p>`
       : s.password === 'short' ? html`<p class="notice">APP_PASSWORD trên Vercel quá ngắn, cần ít nhất 12 ký tự.</p>` : ''}
+    ${needSetup() ? '' : html`<p>Các key đã nằm trên Vercel, bạn không phải nhập key ở đây. Đăng nhập một lần là AI, tìm web, giá vé và Turso đều chạy.</p>`}
     <form class="form" data-submit="login" novalidate>
-      ${field({ name: 'password', label: 'Mật khẩu của app', type: 'password', full: true, autocomplete: 'current-password', hint: 'Là giá trị bạn đặt cho APP_PASSWORD trên Vercel. Mỗi máy nhập một lần, dùng được sáu tháng.' })}
+      ${field({ name: 'password', label: 'Mật khẩu của app', type: 'password', full: true, autocomplete: 'current-password', hint: 'Là mật khẩu bạn đặt ở APP_PASSWORD trên Vercel, không phải API key. Mỗi máy nhập một lần, dùng được sáu tháng.' })}
       <div class="btn-row"><button type="submit" class="btn btn-primary">Đăng nhập</button></div>
     </form>
   </section>`;
 }
 
-function servicesSection(s) {
+function oldKeysNotice() {
   const old = oldKeys();
+  return old.length ? html`<div class="notice stack"><p>Máy này còn giữ ${old.length} key của bản cũ: ${old.map((k) => k.name).join(', ')}. App không dùng các key này nữa. Khi Vercel có key nào, app tự xoá key đó khỏi máy.</p>
+      <div class="btn-row"><button type="button" class="btn btn-sm" data-act="old-copy">Chép để dán vào Vercel</button><button type="button" class="btn btn-sm" data-act="old-drop">Xoá khỏi máy</button></div></div>` : '';
+}
+
+function servicesSection(s) {
+  // Chưa đăng nhập thì không biết key nào đã có: đừng liệt kê, kẻo tưởng phải nhập key.
+  if (!s.login && !needSetup()) return oldKeysNotice();
+  // Đã có Tavily thì không cần Gemini nữa.
+  const rows = SERVICE_ROWS.filter(([id]) => id !== 'gemini' || s.has?.gemini || !s.has?.tavily);
   return html`<section class="stack">
     <div class="section-head"><h2>Key trên Vercel</h2></div>
     <p class="lede small">Key nằm trong biến môi trường trên Vercel, không lưu trên máy này và không gửi về trình duyệt.</p>
-    <ul class="list">${SERVICE_ROWS.map(([id, name, what, url]) => html`<li class="row">
+    <ul class="list">${rows.map(([id, name, what, url]) => html`<li class="row">
       <span class="row-main"><span class="row-title">${name}</span><span class="row-meta">${what}${s.login && !s.has?.[id] ? html`. <a href="${url}" target="_blank" rel="noopener noreferrer">Lấy key</a>` : ''}</span><span class="row-meta"><code>${ENV[id].join(', ')}</code></span></span>
       <span class="row-end">${!s.login ? '' : s.has?.[id] ? html`<button type="button" class="btn btn-sm" data-act="test" data-id="${id}">Thử</button>` : html`<span class="tag">chưa có</span>`}</span>
     </li>`)}</ul>
-    ${old.length ? html`<div class="notice stack"><p>Máy này còn giữ ${old.length} key của bản cũ: ${old.map((k) => k.name).join(', ')}. App không dùng các key này nữa. Khi Vercel có key nào, app tự xoá key đó khỏi máy.</p>
-      <div class="btn-row"><button type="button" class="btn btn-sm" data-act="old-copy">Chép để dán vào Vercel</button><button type="button" class="btn btn-sm" data-act="old-drop">Xoá khỏi máy</button></div></div>` : ''}
-    <details class="group"${s.password === 'missing' || !s.login ? html` open` : ''}>
+    ${oldKeysNotice()}
+    <details class="group"${needSetup() ? html` open` : ''}>
       <summary>Cách thêm key trên Vercel</summary>
       <ol class="guide-steps">
         <li>Mở <a href="https://vercel.com/d?to=%2F%5Bteam%5D%2F%5Bproject%5D%2Fsettings%2Fenvironment-variables&title=Go+to+Environment+Variables" target="_blank" rel="noopener noreferrer">trang Environment Variables</a> trên Vercel và chọn dự án của app.</li>
@@ -184,7 +193,9 @@ export function view() {
         if (await confirmDialog('Đăng xuất khỏi máy này? Ghi chép trên máy vẫn còn, nhưng AI, tra giá và đồng bộ Turso sẽ tắt cho tới khi đăng nhập lại.', { ok: 'Đăng xuất' })) await logout();
       },
       recheck: (el) => busy(el, async () => {
-        await refreshServer();
+        await refreshServer({ quiet: false });
+        // Danh sách key vừa biến mất nên trang ngắn lại: đưa về đầu trang, nơi có ô mật khẩu.
+        if (!server().login) requestAnimationFrame(() => window.scrollTo(0, 0));
         toast(server().password === 'ok' ? 'Vercel đã có mật khẩu của app.' : 'Vercel chưa có APP_PASSWORD hợp lệ. Nhớ Redeploy sau khi thêm.');
       }),
       test: (el) => busy(el, async () => toast(await ask(el.dataset.id), { ms: 9000 })),

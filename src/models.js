@@ -97,8 +97,8 @@ export const TRAVEL_MODES = [
 ];
 
 export const AI_DEFAULTS = {
-  textModel: 'Qwen/Qwen4-35B-A3B',
-  visionModel: 'Qwen/Qwen4-35B-A3B',
+  textModel: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+  visionModel: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
   speechModel: 'openai/whisper-large-v3-turbo',
 };
 

@@ -247,7 +247,7 @@ export function view() {
   const body = !ready ? html`<div class="stack">
       <div class="empty">
         <p class="empty-title">Trợ lý AI chưa được bật</p>
-        <p>${whyNot('ai')} Mở Cài đặt để xem cách bật.</p>
+        <p>${whyNot('ai')}</p>
         <a class="btn btn-primary" href="#/settings">${icon('gear', 18)}<span>Mở Cài đặt</span></a>
       </div>
     </div>` : html`<div class="stack ai-screen">

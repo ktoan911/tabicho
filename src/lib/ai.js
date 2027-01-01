@@ -56,7 +56,7 @@ function throwGate(status) {
 }
 
 /** Model tự bật suy luận và nhận tham số reasoning_effort. */
-export const thinksByDefault = (model) => /(^|\/)qwen4/i.test(model || '');
+export const thinksByDefault = (model) => /(^|\/)(qwen4|deepseek-v4)/i.test(model || '');
 
 /** Bỏ khối suy luận <think>…</think> mà một số model chèn vào đầu câu trả lời. */
 export function stripThinking(text) {
@@ -87,7 +87,7 @@ export async function chat(cfg, req) {
   const send = async (withExtras) => {
     const body = { model, messages, max_tokens: maxTokens, temperature };
     if (withExtras && json) body.response_format = { type: 'json_object' };
-    // Qwen4 mặc định suy luận trước khi trả lời, tốn thời gian và có thể ăn hết max_tokens.
+    // Qwen4 và DeepSeek V4 mặc định suy luận trước khi trả lời, tốn thời gian và có thể ăn hết max_tokens.
     if (withExtras && thinksByDefault(model)) body.reasoning_effort = reasoning;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(new Error('timeout')), timeoutMs);

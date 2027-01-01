@@ -10,7 +10,7 @@ import * as store from '../store.js';
 import { openSheet, closeSheet, field, readForm, formError, toast, confirmDialog, chooseDialog, busy, rerender, scrollAfterRender } from './core.js';
 import { catBadge } from './widgets.js';
 import { aiOn } from './ai-ui.js';
-import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, NO_SEARCH, navitimeOn, findPassOptions } from './tools.js';
+import { getPass, passStops, passMissing, askPassStations, locatePass, lookupFare, sourcesBlock, searchOn, noSearch, navitimeOn, findPassOptions } from './tools.js';
 
 // Lần tra gần nhất chỉ giữ trong phiên làm việc.
 const ui = { q: null, result: null };
@@ -198,7 +198,7 @@ export function view() {
       <section class="stack">
         <div class="section-head"><h2>Tra giá vé</h2></div>
         ${navitimeOn() ? '' : html`<p class="notice">Muốn có giá đúng và trừ đúng vé tháng, hãy bật NAVITIME. <a href="#/settings"><strong>Xem trong Cài đặt</strong></a></p>`}
-        ${searchOn() || navitimeOn() ? '' : html`${NO_SEARCH}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
+        ${searchOn() || navitimeOn() ? '' : html`${noSearch()}<p class="lede small">Trong lúc đó app vẫn ước tính tiền theo quãng đường và mở sẵn Yahoo!乗換案内 cho bạn.</p>`}
         <form class="form" data-submit="fare" novalidate>
           <datalist id="rail-names">${names.map((n) => html`<option value="${n}"></option>`)}</datalist>
           <div class="field"><label class="label" for="fr-from">Từ</label><input id="fr-from" type="text" name="from" value="${q.from}" list="rail-names" lang="ja" placeholder="横浜" autocomplete="off"></div>
